@@ -1,0 +1,10 @@
+{
+  "type": "sqlite",
+  "sqlite": {
+    "filename": "asset.db"
+  },
+  "access": {
+    "filename": "",
+    "password": ""
+  }
+}

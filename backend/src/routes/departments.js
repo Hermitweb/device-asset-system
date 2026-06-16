@@ -1,0 +1,29 @@
+import { Router } from 'express';
+import db from '../db.js';
+import { auth } from './auth.js';
+
+const router = Router();
+
+router.get('/', auth, (req, res) => {
+  const list = db.prepare('SELECT * FROM departments ORDER BY id').all();
+  res.json(list);
+});
+
+router.post('/', auth, (req, res) => {
+  const { name, manager } = req.body;
+  const info = db.prepare('INSERT INTO departments (name, manager) VALUES (?, ?)').run(name, manager || '');
+  res.json({ id: info.lastInsertRowid });
+});
+
+router.put('/:id', auth, (req, res) => {
+  const { name, manager } = req.body;
+  db.prepare('UPDATE departments SET name=?, manager=? WHERE id=?').run(name, manager, req.params.id);
+  res.json({ success: true });
+});
+
+router.delete('/:id', auth, (req, res) => {
+  db.prepare('DELETE FROM departments WHERE id = ?').run(req.params.id);
+  res.json({ success: true });
+});
+
+export default router;
