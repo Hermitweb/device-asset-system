@@ -201,9 +201,8 @@ const validCount = computed(() => preview.value.length - errors.value.length);
 const invalidCount = computed(() => errors.value.length);
 
 const downloadTemplate = () => {
-  const token = localStorage.getItem('token');
-  const url = token ? `/api/data/template?token=${encodeURIComponent(token)}` : '/api/data/template';
-  window.open(url, '_blank');
+  // 浏览器导航会自动携带 HttpOnly Cookie，无需在 URL 中拼接 token
+  window.open('/api/data/template', '_blank');
 };
 
 const viewTemplateFields = () => {

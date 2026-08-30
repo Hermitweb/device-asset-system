@@ -129,11 +129,11 @@ const openApiSpec = {
   ]
 };
 
-router.get('/openapi.json', (req, res) => {
+router.get('/openapi.json', auth, (req, res) => {
   res.json(openApiSpec);
 });
 
-router.get('/swagger', (req, res) => {
+router.get('/swagger', auth, (req, res) => {
   const html = `<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
@@ -176,7 +176,7 @@ router.get('/swagger', (req, res) => {
   res.send(html);
 });
 
-router.get('/', (req, res) => {
+router.get('/', auth, (req, res) => {
   res.redirect('/api/docs/swagger');
 });
 

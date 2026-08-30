@@ -1,29 +1,87 @@
 import axios from 'axios';
 import { ElMessage } from 'element-plus';
 
+/**
+ * 全局 Axios 实例
+ *
+ * 安全要点：
+ * 1. withCredentials: true —— 所有请求自动携带 HttpOnly Cookie（das_token），
+ *    前端不读取、不存储令牌。
+ * 2. 移除所有从 localStorage 读取 token 并注入 Authorization 头的逻辑，
+ *    避免令牌暴露给 XSS 与 JS 上下文。
+ * 3. 响应拦截器在收到 401 时静默用 /api/auth/refresh 刷新一次并重试原请求，
+ *    刷新失败则清空会话并跳转登录页。
+ */
 const api = axios.create({
   baseURL: '/api',
-  timeout: 30000
+  timeout: 30000,
+  withCredentials: true
 });
 
-api.interceptors.request.use((config) => {
-  const token = localStorage.getItem('token');
-  if (token) {
-    config.headers.Authorization = `Bearer ${token}`;
+/** 是否正在刷新令牌，避免并发 401 触发多次刷新 */
+let isRefreshing = false;
+
+/**
+ * 处理令牌失效：清空会话并跳转登录页。
+ * 使用动态 import 规避与 router / store 的循环依赖。
+ */
+async function handleUnauthorized() {
+  try {
+    const { useAuthStore } = await import('../stores/auth');
+    useAuthStore().clearSession();
+    const { default: router } = await import('../router');
+    if (router.currentRoute.value.path !== '/login') {
+      router.push('/login');
+    }
+  } catch (err) {
+    console.error('handleUnauthorized failed', err);
   }
+}
+
+api.interceptors.request.use((config) => {
+  // 凭证通过 HttpOnly Cookie 自动携带，无需手动注入 Authorization 头
   return config;
 });
 
 api.interceptors.response.use(
   (response) => response.data,
-  (error) => {
-    if (error.response?.status === 401) {
-      localStorage.removeItem('token');
-      localStorage.removeItem('user');
-      window.location.href = '/login';
+  async (error) => {
+    const original = error.config || {};
+    const status = error.response?.status;
+    const url = original.url || '';
+
+    // 刷新 / 登录 / 获取用户 / 登出 自身失败：直接清理会话，不再尝试刷新，避免死循环
+    const isAuthEndpoint = url.includes('/auth/refresh') || url.includes('/auth/me') || url.includes('/auth/login') || url.includes('/auth/logout');
+    if (status === 401 && isAuthEndpoint) {
+      await handleUnauthorized();
+      const msg = error.response?.data?.error || '登录已失效，请重新登录';
+      ElMessage.error(msg);
+      return Promise.reject(error);
     }
-    const msg = error.response?.data?.error || error.message || '请求失败';
-    ElMessage.error(msg);
+
+    // 普通接口 401：尝试静默刷新一次并重试（仅一次）
+    if (status === 401 && !original._retry) {
+      original._retry = true;
+      if (isRefreshing) {
+        // 已有刷新在途，简单重试原请求（此时 Cookie 通常已刷新）
+        return api(original);
+      }
+      isRefreshing = true;
+      try {
+        await api.post('/auth/refresh');
+        isRefreshing = false;
+        return api(original);
+      } catch (refreshErr) {
+        isRefreshing = false;
+        await handleUnauthorized();
+        return Promise.reject(refreshErr);
+      }
+    }
+
+    if (status !== 401) {
+      const msg = error.response?.data?.error || error.message || '请求失败';
+      ElMessage.error(msg);
+    }
     return Promise.reject(error);
   }
 );

@@ -119,7 +119,8 @@ const fetchSpec = async () => {
 };
 
 const copyCurl = async () => {
-  const token = localStorage.getItem('token') || '<your_token>';
+  // 文档示例：浏览器端改用 HttpOnly Cookie，非浏览器客户端使用 Bearer 令牌
+  const token = '<your_token>';
   const sample = `# 登录
 curl -X POST http://localhost:3000/api/auth/login \\
   -H "Content-Type: application/json" \\

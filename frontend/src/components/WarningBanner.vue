@@ -55,8 +55,8 @@
 <script setup>
 import { ref, computed, onMounted, onUnmounted } from 'vue';
 import { useRouter } from 'vue-router';
-import axios from 'axios';
 import { ElMessage, ElMessageBox } from 'element-plus';
+import api from '../api';
 
 const emit = defineEmits(['update']);
 const router = useRouter();
@@ -107,15 +107,13 @@ const getTypeText = (type) => {
 const fetchWarnings = async () => {
   loading.value = true;
   try {
-    const token = localStorage.getItem('token');
-    const res = await axios.get('/api/warnings/warnings', {
-      headers: { Authorization: `Bearer ${token}` }
-    });
+    // 使用 api 实例（withCredentials 自动携带 HttpOnly Cookie）
+    const res = await api.get('/warnings/warnings');
     warnings.value = {
-      total: res.data.total,
-      list: res.data.warnings || []
+      total: res.total,
+      list: res.warnings || []
     };
-    warningsDisabled.value = !!res.data.disabled;
+    warningsDisabled.value = !!res.disabled;
   } catch (e) {
     console.error('Fetch warnings error:', e.message);
   } finally {
@@ -125,10 +123,9 @@ const fetchWarnings = async () => {
 
 const closeOne = async (row) => {
   try {
-    const token = localStorage.getItem('token');
-    await axios.post('/api/warnings/close', {
+    await api.post('/warnings/close', {
       warningKeys: [`${row.type}_${row.asset_id}`]
-    }, { headers: { Authorization: `Bearer ${token}` } });
+    });
     ElMessage.success('已关闭该预警');
     fetchWarnings();
   } catch (e) {
@@ -140,10 +137,7 @@ const closeAll = async () => {
   try {
     await ElMessageBox.confirm('确定要关闭当前所有预警？', '提示', { type: 'warning' });
     closingAll.value = true;
-    const token = localStorage.getItem('token');
-    await axios.post('/api/warnings/close-all', {}, {
-      headers: { Authorization: `Bearer ${token}` }
-    });
+    await api.post('/warnings/close-all', {});
     ElMessage.success('已关闭全部预警');
     showDialog.value = false;
     fetchWarnings();

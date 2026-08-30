@@ -16,7 +16,7 @@
         <el-button type="primary" size="large" style="width: 100%" :loading="loading" @click="handleLogin">登录</el-button>
       </el-form>
       <div class="login-tip">
-        默认账号: admin / admin123
+        演示账号用户名: admin（请勿使用弱密码）
       </div>
     </div>
   </div>
@@ -28,8 +28,10 @@ import { useRouter } from 'vue-router';
 import { ElMessage } from 'element-plus';
 import { User, Lock } from '@element-plus/icons-vue';
 import api from '../api';
+import { useAuthStore } from '../stores/auth';
 
 const router = useRouter();
+const authStore = useAuthStore();
 const formRef = ref(null);
 const loading = ref(false);
 
@@ -57,7 +59,7 @@ onMounted(() => {
 
 const form = reactive({
   username: 'admin',
-  password: 'admin123'
+  password: ''
 });
 
 const rules = {
@@ -71,20 +73,17 @@ const handleLogin = async () => {
     if (!valid) return;
     loading.value = true;
     try {
-      const res = await api.post('/auth/login', form);
-      localStorage.setItem('token', res.token);
-      localStorage.setItem('user', JSON.stringify(res.user));
-      try {
-        const perms = await api.get('/permissions/user-permissions');
-        const userData = JSON.parse(localStorage.getItem('user') || '{}');
-        userData.permissions = perms.permissions;
-        userData.role_name = perms.role_name;
-        localStorage.setItem('user', JSON.stringify(userData));
-      } catch {}
+      // 令牌由后端通过 HttpOnly Cookie 下发，前端不接触、不存储令牌
+      await authStore.login(form.username, form.password);
+      if (authStore.forcePwdChange) {
+        ElMessage.warning('检测到您正在使用初始默认密码，请立即修改密码');
+        router.push('/settings?tab=password');
+        return;
+      }
       ElMessage.success('登录成功');
       router.push('/');
     } catch (e) {
-      // error handled by interceptor
+      // 错误已由拦截器统一处理（含 401 刷新/跳转）
     } finally {
       loading.value = false;
     }

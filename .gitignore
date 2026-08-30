@@ -52,3 +52,6 @@ test_new_features.js
 test_security.js
 *.docx
 *.xlsx
+
+# Runtime backups
+backend/backups/

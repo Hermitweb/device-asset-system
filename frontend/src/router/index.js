@@ -1,4 +1,6 @@
 import { createRouter, createWebHistory } from 'vue-router';
+import { ElMessage } from 'element-plus';
+import { useAuthStore } from '../stores/auth';
 
 const routes = [
   {
@@ -41,54 +43,43 @@ const router = createRouter({
   routes
 });
 
-const getUserPermissions = () => {
-  try {
-    const user = JSON.parse(localStorage.getItem('user') || 'null');
-    if (!user) return [];
-    if (user.role === 'admin') return ['*'];
-    return user.permissions || [];
-  } catch {
-    return [];
-  }
-};
+/**
+ * 全局前置守卫：完全基于 authStore 内存态判断登录与权限，
+ * 不再读取 localStorage 中的 token / user。
+ */
+router.beforeEach(async (to) => {
+  const authStore = useAuthStore();
 
-const hasPerm = (required, perms) => {
-  if (perms.includes('*')) return true;
-  if (!required) return true;
-  return perms.includes(required);
-};
+  // 登录页：已登录用户无需重复访问
+  if (to.path === '/login') {
+    if (authStore.isAuthenticated) {
+      return { path: '/' };
+    }
+    return true;
+  }
 
-router.beforeEach((to, from, next) => {
-  const token = localStorage.getItem('token');
-  if (to.path !== '/login' && !token) {
-    next('/login');
-    return;
+  // 受保护路由：若尚未建立会话，则尝试从后端拉取当前用户
+  if (!authStore.isAuthenticated) {
+    try {
+      await authStore.fetchUser();
+    } catch (e) {
+      return { path: '/login', query: { redirect: to.fullPath } };
+    }
   }
-  try {
-    const user = JSON.parse(localStorage.getItem('user') || 'null');
-    if (!user) {
-      if (to.path !== '/login') next('/login');
-      else next();
-      return;
-    }
-    if (to.meta?.requiresAdmin && user.role !== 'admin') {
-      next('/dashboard');
-      return;
-    }
-    const perms = getUserPermissions();
-    if (to.meta?.permission && !hasPerm(to.meta.permission, perms)) {
-      next('/dashboard');
-      return;
-    }
-    next();
-  } catch {
-    next('/login');
+
+  // 管理员专用页面
+  if (to.meta?.requiresAdmin && !authStore.isAdmin) {
+    ElMessage.warning('无权限访问该页面');
+    return { path: '/dashboard' };
   }
+
+  // 细粒度权限校验
+  if (to.meta?.permission && !authStore.hasPermission(to.meta.permission)) {
+    ElMessage.warning('无权限访问该页面');
+    return { path: '/dashboard' };
+  }
+
+  return true;
 });
-
-export const checkPermission = (required) => {
-  const perms = getUserPermissions();
-  return hasPerm(required, perms);
-};
 
 export default router;

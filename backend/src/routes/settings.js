@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { ah } from '../asyncHandler.js';
 import multer from 'multer';
 import db, { getCurrentDb, getCurrentType, getConfig, getDatabaseInfo, testConnection, switchDatabase, applyConfig, importAccessToSqlite } from '../dbManager.js';
 import fs from 'fs';
@@ -44,7 +45,7 @@ router.put('/profile', auth, (req, res) => {
   res.json(user);
 });
 
-router.post('/password', auth, async (req, res) => {
+router.post('/password', auth, ah(async (req, res) => {
   const d = getDb();
   const { old_password, new_password } = req.body;
   if (!old_password || !new_password) return res.status(400).json({ error: '请填写完整的密码信息' });
@@ -54,20 +55,20 @@ router.post('/password', auth, async (req, res) => {
   const isValid = await verifyPassword(old_password, user.password);
   if (!isValid) return res.status(400).json({ error: '原密码不正确' });
   const hashedPassword = await hashPassword(new_password);
-  d.prepare('UPDATE users SET password = ? WHERE id = ?').run(hashedPassword, req.user.id);
+  d.prepare('UPDATE users SET password = ?, force_pwd_change = 0 WHERE id = ?').run(hashedPassword, req.user.id);
   res.json({ success: true });
-});
+}));
 
-router.post('/reset-password', auth, async (req, res) => {
+router.post('/reset-password', auth, ah(async (req, res) => {
   if (req.user.role !== 'admin') return res.status(403).json({ error: '仅管理员可重置密码' });
   const d = getDb();
   const { user_id, new_password } = req.body;
   if (!user_id || !new_password) return res.status(400).json({ error: '请填写完整信息' });
   if (new_password.length < 6) return res.status(400).json({ error: '密码长度不能少于 6 位' });
   const hashedPassword = await hashPassword(new_password);
-  d.prepare('UPDATE users SET password = ? WHERE id = ?').run(hashedPassword, user_id);
+  d.prepare('UPDATE users SET password = ?, force_pwd_change = 0 WHERE id = ?').run(hashedPassword, user_id);
   res.json({ success: true });
-});
+}));
 
 router.get('/system-info', auth, (req, res) => {
   const d = getDb();
@@ -174,7 +175,7 @@ router.get('/db-config', auth, (req, res) => {
   });
 });
 
-router.post('/db-config/test', auth, async (req, res) => {
+router.post('/db-config/test', auth, ah(async (req, res) => {
   if (req.user.role !== 'admin') return res.status(403).json({ error: '仅管理员可测试数据库连接' });
   try {
     const result = await testConnection(req.body);
@@ -182,12 +183,15 @@ router.post('/db-config/test', auth, async (req, res) => {
   } catch (e) {
     res.status(400).json({ error: e.message });
   }
-});
+}));
 
-router.post('/db-config/apply', auth, async (req, res) => {
+router.post('/db-config/apply', auth, ah(async (req, res) => {
   if (req.user.role !== 'admin') return res.status(403).json({ error: '仅管理员可修改数据库配置' });
   const cfg = req.body;
   if (!cfg || !cfg.type) return res.status(400).json({ error: '请指定数据库类型' });
+  if (cfg.type !== 'sqlite') {
+    return res.status(400).json({ error: `当前版本仅完整支持 SQLite 数据库，暂不支持切换到 ${cfg.type}` });
+  }
   try {
     await applyConfig(cfg);
     const type = getCurrentType();
@@ -196,7 +200,7 @@ router.post('/db-config/apply', auth, async (req, res) => {
   } catch (e) {
     res.status(400).json({ error: e.message });
   }
-});
+}));
 
 router.post('/db-repair', auth, (req, res) => {
   if (req.user.role !== 'admin') return res.status(403).json({ error: '仅管理员可修复数据库结构' });
@@ -227,7 +231,7 @@ router.post('/backup', auth, (req, res) => {
   res.json({ success: true, message: 'SQLite 数据库请直接备份文件；MySQL/SQL Server 请使用对应数据库工具备份' });
 });
 
-router.post('/access-import', auth, async (req, res) => {
+router.post('/access-import', auth, ah(async (req, res) => {
   if (req.user.role !== 'admin') return res.status(403).json({ error: '仅管理员可导入 Access 数据' });
   const { access_file, target_sqlite } = req.body;
   if (!access_file) return res.status(400).json({ error: '请指定 Access 数据库文件' });
@@ -243,7 +247,7 @@ router.post('/access-import', auth, async (req, res) => {
   } catch (e) {
     res.status(400).json({ error: e.message });
   }
-});
+}));
 
 function formatSize(bytes) {
   if (!bytes) return '0 B';
@@ -257,55 +261,16 @@ function formatSize(bytes) {
   return size.toFixed(2) + ' ' + units[i];
 }
 
-router.put('/config', auth, (req, res) => {
-  const d = getDb();
-  const type = getCurrentType();
-  if (req.user.role !== 'admin') return res.status(403).json({ error: '仅管理员可修改系统设置' });
-  const { system_name, system_logo } = req.body;
-  let sql, params;
-  if (type === 'mysql') {
-    sql = 'INSERT INTO system_configs (`key`, value, updated_at) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE value=VALUES(value), updated_at=VALUES(updated_at)';
-  } else if (type === 'mssql') {
-    sql = "IF NOT EXISTS (SELECT 1 FROM system_configs WHERE [key]=?) INSERT INTO system_configs ([key], value, updated_at) VALUES (?, ?, ?); ELSE UPDATE system_configs SET value=?, updated_at=? WHERE [key]=?";
-  } else {
-    sql = 'INSERT INTO system_configs (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at';
-  }
-  const ts = new Date().toLocaleString('zh-CN', { hour12: false });
-  if (system_name !== undefined) {
-    if (type === 'mssql') {
-      d.prepare(sql).run('system_name', system_name, ts, system_name, ts, 'system_name');
-    } else {
-      d.prepare(sql).run('system_name', system_name, ts);
-    }
-  }
-  if (system_logo !== undefined) {
-    if (type === 'mssql') {
-      d.prepare(sql).run('system_logo', system_logo, ts, system_logo, ts, 'system_logo');
-    } else {
-      d.prepare(sql).run('system_logo', system_logo, ts);
-    }
-  }
-  const config = {};
-  try {
-    d.prepare('SELECT key, value FROM system_configs').all().forEach(r => { config[r.key] = r.value; });
-  } catch {}
-  res.json({
-    system_name: config.system_name || '设备资产管理系统',
-    system_logo: config.system_logo || '',
-    system_version: config.system_version || 'v1.0.0'
-  });
-});
-
 router.post('/upload-logo', auth, upload.single('logo'), (req, res) => {
   if (req.user.role !== 'admin') return res.status(403).json({ error: '仅管理员可上传Logo' });
   const d = getDb();
   const type = getCurrentType();
   if (!req.file) return res.status(400).json({ error: '请上传文件' });
-  const allowed = ['.png', '.jpg', '.jpeg', '.gif', '.svg'];
+  const allowed = ['.png', '.jpg', '.jpeg', '.gif'];
   const ext = path.extname(req.file.originalname).toLowerCase();
   if (!allowed.includes(ext)) {
     fs.unlinkSync(req.file.path);
-    return res.status(400).json({ error: '仅支持 png/jpg/jpeg/gif/svg 格式' });
+    return res.status(400).json({ error: '仅支持 png/jpg/jpeg/gif 格式（已禁用 SVG 以防存储型 XSS）' });
   }
   const logoUrl = `/uploads/${req.file.filename}`;
   const ts = new Date().toLocaleString('zh-CN', { hour12: false });

@@ -196,4 +196,25 @@ router.post('/clear-logs', auth, (req, res) => {
   }
 });
 
+// P3-2 安全审计日志查询（仅管理员）
+router.get('/security-logs', auth, (req, res) => {
+  if (req.user.role !== 'admin') {
+    return res.status(403).json({ error: '仅管理员可查看安全审计日志' });
+  }
+  const { event_type, start_date, end_date, page = 1, page_size = 50 } = req.query;
+  const d = getCurrentDb();
+  const conditions = [];
+  const params = [];
+  if (event_type) { conditions.push('event_type = ?'); params.push(event_type); }
+  if (start_date) { conditions.push('created_at >= ?'); params.push(start_date); }
+  if (end_date) { conditions.push('created_at <= ?'); params.push(end_date + ' 23:59:59'); }
+  const where = conditions.length ? 'WHERE ' + conditions.join(' AND ') : '';
+  const total = d.prepare('SELECT COUNT(*) as c FROM security_logs ' + where).get(...params).c;
+  const limit = Math.min(Math.max(parseInt(page_size) || 50, 1), 500);
+  const offset = (Math.max(parseInt(page) || 1, 1) - 1) * limit;
+  const list = d.prepare('SELECT * FROM security_logs ' + where + ' ORDER BY id DESC LIMIT ? OFFSET ?').all(...params, limit, offset);
+  const stats = d.prepare('SELECT event_type, COUNT(*) as count FROM security_logs GROUP BY event_type').all();
+  res.json({ total, list, page: Number(page), page_size: limit, stats });
+});
+
 export default router;

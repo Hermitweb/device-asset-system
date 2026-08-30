@@ -1,3 +1,7 @@
+import bcrypt from 'bcryptjs';
+
+const BCRYPT_ROUNDS = parseInt(process.env.BCRYPT_ROUNDS || '10');
+
 export function getSchemaSQL(type = 'sqlite') {
   if (type === 'sqlite') {
     return [
@@ -9,6 +13,8 @@ export function getSchemaSQL(type = 'sqlite') {
         role TEXT NOT NULL DEFAULT 'user',
         department_id INTEGER,
         phone TEXT,
+        force_pwd_change INTEGER DEFAULT 0,
+        deleted_at TEXT,
         created_at TEXT DEFAULT (datetime('now','localtime'))
       )`,
       `CREATE TABLE IF NOT EXISTS departments (
@@ -59,7 +65,9 @@ export function getSchemaSQL(type = 'sqlite') {
         book_quantity INTEGER DEFAULT 1,
         actual_quantity INTEGER DEFAULT 1,
         remark TEXT,
+        remark TEXT,
         photo TEXT,
+        deleted_at TEXT,
         original_value REAL DEFAULT 0,
         net_value REAL DEFAULT 0,
         created_at TEXT DEFAULT (datetime('now','localtime')),
@@ -150,6 +158,10 @@ export function getSchemaSQL(type = 'sqlite') {
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         name TEXT NOT NULL UNIQUE,
         created_at TEXT DEFAULT (datetime('now','localtime'))
+      )`,
+      `CREATE TABLE IF NOT EXISTS token_blacklist (
+        jti TEXT PRIMARY KEY,
+        exp INTEGER
       )`
     ];
   }
@@ -164,6 +176,8 @@ export function getSchemaSQL(type = 'sqlite') {
         role VARCHAR(20) NOT NULL DEFAULT 'user',
         department_id INT,
         phone VARCHAR(50),
+        force_pwd_change INT DEFAULT 0,
+        deleted_at VARCHAR(30) NULL,
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
       )`,
       `CREATE TABLE IF NOT EXISTS departments (
@@ -215,6 +229,7 @@ export function getSchemaSQL(type = 'sqlite') {
         actual_quantity INT DEFAULT 1,
         remark TEXT,
         photo VARCHAR(500),
+        deleted_at VARCHAR(30) NULL,
         original_value FLOAT DEFAULT 0,
         net_value FLOAT DEFAULT 0,
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
@@ -291,6 +306,10 @@ export function getSchemaSQL(type = 'sqlite') {
         \`key\` VARCHAR(100) PRIMARY KEY,
         value TEXT,
         updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+      )`,
+      `CREATE TABLE IF NOT EXISTS token_blacklist (
+        jti VARCHAR(128) PRIMARY KEY,
+        exp INT
       )`
     ];
   }
@@ -305,6 +324,8 @@ export function getSchemaSQL(type = 'sqlite') {
         role NVARCHAR(20) NOT NULL DEFAULT 'user',
         department_id INT,
         phone NVARCHAR(50),
+        force_pwd_change INT DEFAULT 0,
+        deleted_at VARCHAR(30) NULL,
         created_at DATETIME DEFAULT GETDATE()
       )`,
       `CREATE TABLE IF NOT EXISTS departments (
@@ -355,7 +376,9 @@ export function getSchemaSQL(type = 'sqlite') {
         book_quantity INT DEFAULT 1,
         actual_quantity INT DEFAULT 1,
         remark NVARCHAR(MAX),
+        remark NVARCHAR(MAX),
         photo NVARCHAR(500),
+        deleted_at VARCHAR(30) NULL,
         original_value FLOAT DEFAULT 0,
         net_value FLOAT DEFAULT 0,
         created_at DATETIME DEFAULT GETDATE(),
@@ -432,6 +455,10 @@ export function getSchemaSQL(type = 'sqlite') {
         [key] NVARCHAR(100) PRIMARY KEY,
         value NVARCHAR(MAX),
         updated_at DATETIME DEFAULT GETDATE()
+      )`,
+      `CREATE TABLE IF NOT EXISTS token_blacklist (
+        jti NVARCHAR(128) PRIMARY KEY,
+        exp BIGINT
       )`
     ];
   }
@@ -473,11 +500,57 @@ export function initSchema(db, opts = {}) {
     } catch (e) {}
   }
 
+  // 兼容已存在但未含 force_pwd_change 列的旧库（SQLite 语法；MySQL/MSSQL 该列已在 DDL 中，ALTER 失败可忽略）
+  try {
+    db.exec('ALTER TABLE users ADD COLUMN force_pwd_change INTEGER DEFAULT 0');
+  } catch (e) {}
+
+  // P2-5 软删除：assets / users 增加 deleted_at 列（新库在 DDL 中，旧库 ALTER 兼容）
+  try { db.exec('ALTER TABLE assets ADD COLUMN deleted_at TEXT'); } catch (e) {}
+  try { db.exec('ALTER TABLE users ADD COLUMN deleted_at TEXT'); } catch (e) {}
+
+  // P3-2 安全审计日志表：记录 401/403/登录失败/敏感操作
+  db.exec(`CREATE TABLE IF NOT EXISTS security_logs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    event_type TEXT NOT NULL,
+    user_id INTEGER,
+    username TEXT,
+    ip TEXT,
+    path TEXT,
+    method TEXT,
+    detail TEXT,
+    created_at TEXT DEFAULT (datetime('now','localtime'))
+  )`);
+  try { db.exec("CREATE INDEX IF NOT EXISTS idx_security_logs_type ON security_logs(event_type, created_at)"); } catch (e) {}
+
+  // P0-2：默认管理员口令必须哈希存储，并标记强制改密
   const admin = db.prepare('SELECT * FROM users WHERE username = ?').get('admin');
   if (!admin) {
-    db.prepare('INSERT INTO users (username, password, real_name, role) VALUES (?, ?, ?, ?)')
-      .run('admin', 'admin123', '系统管理员', 'admin');
+    const hashedAdminPwd = bcrypt.hashSync('admin123', BCRYPT_ROUNDS);
+    db.prepare('INSERT INTO users (username, password, real_name, role, force_pwd_change) VALUES (?, ?, ?, ?, ?)')
+      .run('admin', hashedAdminPwd, '系统管理员', 'admin', 1);
   }
+
+  // 一次性迁移：将历史明文密码统一重新哈希为 bcrypt（彻底移除明文存储回退）
+  try {
+    const users = db.prepare('SELECT id, password FROM users').all();
+    for (const u of users) {
+      if (u.password && !u.password.startsWith('$2') && !u.password.startsWith('$bcrypt')) {
+        const hashed = bcrypt.hashSync(u.password, BCRYPT_ROUNDS);
+        db.prepare('UPDATE users SET password = ? WHERE id = ?').run(hashed, u.id);
+      }
+    }
+  } catch (e) {
+    console.warn('[init] 密码迁移跳过:', e.message);
+  }
+
+  // 若默认管理员仍在使用初始口令 admin123，标记强制改密（覆盖已存在的旧库）
+  try {
+    const defAdmin = db.prepare("SELECT id, password FROM users WHERE username = 'admin'").get();
+    if (defAdmin && bcrypt.compareSync('admin123', defAdmin.password)) {
+      db.prepare('UPDATE users SET force_pwd_change = 1 WHERE id = ?').run(defAdmin.id);
+    }
+  } catch (e) {}
 
   const dept = db.prepare('SELECT * FROM departments WHERE name = ?').get('人力资源部');
   if (!dept) {

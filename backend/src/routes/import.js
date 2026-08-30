@@ -1,15 +1,18 @@
 import { Router } from 'express';
 import db from '../db.js';
-import { auth } from './auth.js';
+import { auth, requirePermission } from './auth.js';
 import * as XLSX from 'xlsx';
 
 const router = Router();
 
-router.post('/import', auth, (req, res) => {
+router.post('/import', auth, requirePermission('assets:import'), (req, res) => {
   try {
     const data = req.body.data;
     if (!Array.isArray(data)) {
       return res.status(400).json({ error: '数据格式错误' });
+    }
+    if (data.length > 5000) {
+      return res.status(400).json({ error: '单次导入最多 5000 条' });
     }
 
     const categoriesMap = {};
@@ -36,6 +39,12 @@ router.post('/import', auth, (req, res) => {
        book_quantity, actual_quantity, remark, original_value, net_value)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
+
+    const existingCodes = new Set(
+      db.prepare('SELECT asset_code FROM assets').all().map((r) => r.asset_code)
+    );
+    const seenCodes = new Set();
+    let skipped = 0;
 
     const importAll = db.transaction((rows) => {
       for (const row of rows) {
@@ -99,13 +108,18 @@ router.post('/import', auth, (req, res) => {
         };
         const status = statusMap[rawStatus] || rawStatus;
         const unit = row['计量\n单位'] || row['计量单位'] || '台';
-        const bookQty = Number(row['账存数']) || 1;
-        const actualQty = Number(row['盘点数']) || bookQty;
+
+        const bookQtyRaw = Number(row['账存数']);
+        const actualQtyRaw = Number(row['盘点数']);
+        const bookQty = Number.isFinite(bookQtyRaw) && bookQtyRaw >= 0 ? Math.floor(bookQtyRaw) : 1;
+        const actualQty = Number.isFinite(actualQtyRaw) && actualQtyRaw >= 0 ? Math.floor(actualQtyRaw) : bookQty;
         const remark = row['备注'] || '';
         const originalValue = Number(row['原值']) || Number(row['金额']) || 0;
         const netValue = Number(row['净值']) || originalValue;
 
-        if (!assetCode) continue;
+        if (!assetCode) { skipped++; continue; }
+        if (existingCodes.has(assetCode) || seenCodes.has(assetCode)) { skipped++; continue; }
+        seenCodes.add(assetCode);
 
         insertAsset.run(
           assetCode, cardCode, name, spec, categoryId, deptId,
@@ -117,7 +131,7 @@ router.post('/import', auth, (req, res) => {
 
     importAll(data);
 
-    res.json({ success: true, imported: data.length });
+    res.json({ success: true, imported: data.length - skipped, skipped });
   } catch (error) {
     console.error('Import error:', error);
     res.status(500).json({ error: '导入失败: ' + error.message });
@@ -182,7 +196,7 @@ router.get('/fields', auth, (req, res) => {
   res.json(AVAILABLE_FIELDS);
 });
 
-router.get('/export', auth, (req, res) => {
+router.get('/export', auth, requirePermission('assets:export'), (req, res) => {
   const { keyword, category_id, department_id, status, fields } = req.query;
   const conditions = [];
   const params = [];
@@ -242,6 +256,10 @@ router.get('/export', auth, (req, res) => {
       if (f.key === 'status') val = statusMap[val] || val;
       if (val === null || val === undefined) val = '';
       if (typeof val === 'number') val = val.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      // 防止 Excel 公式注入：以 = + - @ 开头的单元格加前缀单引号，使其作为文本处理
+      if (typeof val === 'string' && /^[-=+@]/.test(val)) {
+        val = "'" + val;
+      }
       row[f.label] = val;
     });
     return row;

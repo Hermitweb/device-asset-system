@@ -331,10 +331,15 @@
 
 <script setup>
 import { ref, reactive, computed, onMounted } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { Plus } from '@element-plus/icons-vue';
 import api from '../api';
+import { useAuthStore } from '../stores/auth';
 
+const route = useRoute();
+const router = useRouter();
+const authStore = useAuthStore();
 const activeTab = ref('profile');
 const profileFormRef = ref();
 const pwdFormRef = ref();
@@ -346,11 +351,8 @@ const applying = ref(false);
 const repairingDb = ref(false);
 const initializingDb = ref(false);
 
-const user = computed(() => {
-  try { return JSON.parse(localStorage.getItem('user') || 'null'); }
-  catch { return null; }
-});
-const isAdmin = computed(() => user.value?.role === 'admin');
+const user = computed(() => authStore.user);
+const isAdmin = computed(() => authStore.isAdmin);
 
 const dbTypeLabel = computed(() => {
   const t = dbInfo.value?.type;
@@ -601,9 +603,8 @@ const saveProfile = async () => {
     await profileFormRef.value.validate();
     await api.put('/settings/profile', { real_name: profileForm.real_name });
     ElMessage.success('保存成功');
-    const current = JSON.parse(localStorage.getItem('user') || '{}');
-    current.real_name = profileForm.real_name;
-    localStorage.setItem('user', JSON.stringify(current));
+    // 同步更新会话内的用户信息（不再写入 localStorage）
+    if (authStore.user) authStore.user.real_name = profileForm.real_name;
   } catch (e) {
     if (e !== false) console.error(e);
   }
@@ -617,11 +618,10 @@ const changePassword = async () => {
       new_password: pwdForm.new_password
     });
     ElMessage.success('密码修改成功，请重新登录');
-    setTimeout(() => {
-      localStorage.removeItem('token');
-      localStorage.removeItem('user');
-      window.location.href = '/login';
-    }, 1000);
+    // 清除强制改密标记并注销当前会话，跳转登录页
+    authStore.forcePwdChange = false;
+    await authStore.logout();
+    window.location.href = '/login';
   } catch (e) {
     if (e !== false) {
       const msg = e?.response?.data?.error;
@@ -648,20 +648,14 @@ const handleLogoUpload = async (options) => {
   const formData = new FormData();
   formData.append('logo', options.file);
   try {
-    const res = await fetch('/api/settings/upload-logo', {
-      method: 'POST',
-      headers: { 'Authorization': `Bearer ${localStorage.getItem('token')}` },
-      body: formData
-    });
-    const data = await res.json();
-    if (res.ok) {
-      systemForm.system_logo = data.url;
-      ElMessage.success('Logo 上传成功');
-    } else {
-      ElMessage.error(data.error || '上传失败');
-    }
+    // 使用 api 实例（withCredentials 自动携带 HttpOnly Cookie，无需手动注入令牌）
+    const data = await api.post('/settings/upload-logo', formData);
+    systemForm.system_logo = data.url;
+    ElMessage.success('Logo 上传成功');
   } catch (e) {
-    ElMessage.error('上传失败');
+    const msg = e?.response?.data?.error;
+    if (msg) ElMessage.error(msg);
+    else ElMessage.error('上传失败');
   }
 };
 
@@ -746,6 +740,9 @@ const resetPassword = async () => {
 };
 
 onMounted(() => {
+  if (route.query.tab === 'password') {
+    activeTab.value = 'password';
+  }
   loadData();
 });
 </script>

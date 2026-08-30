@@ -1,6 +1,7 @@
 import { Router } from 'express';
+import { ah } from '../asyncHandler.js';
 import db from '../db.js';
-import { auth } from './auth.js';
+import { auth, requireRole, requirePermission } from './auth.js';
 import QRCode from 'qrcode';
 import { nanoid } from 'nanoid';
 import { logOperation } from '../logger.js';
@@ -8,8 +9,13 @@ import { logOperation } from '../logger.js';
 const router = Router();
 
 router.get('/', auth, (req, res) => {
-  const { keyword, category_id, department_id, status, page = 1, page_size = 20 } = req.query;
-  const conditions = [];
+  const { keyword, category_id, department_id, status } = req.query;
+  let page = parseInt(req.query.page, 10);
+  let pageSize = parseInt(req.query.page_size, 10);
+  if (!Number.isFinite(page) || page < 1) page = 1;
+  if (!Number.isFinite(pageSize) || pageSize < 1) pageSize = 20;
+  if (pageSize > 1000) pageSize = 1000;
+  const conditions = ['a.deleted_at IS NULL'];
   const params = [];
 
   if (keyword) {
@@ -29,10 +35,10 @@ router.get('/', auth, (req, res) => {
     params.push(status);
   }
 
-  const where = conditions.length ? 'WHERE ' + conditions.join(' AND ') : '';
+  const where = 'WHERE ' + conditions.join(' AND ');
   const total = db.prepare(`SELECT COUNT(*) as c FROM assets a ${where}`).get(...params).c;
 
-  const offset = (page - 1) * page_size;
+  const offset = (page - 1) * pageSize;
   const assets = db.prepare(`
     SELECT a.*, c.name as category_name, d.name as department_name,
            l.name as location_name, s.name as supplier_name,
@@ -46,7 +52,7 @@ router.get('/', auth, (req, res) => {
     ${where}
     ORDER BY a.id DESC
     LIMIT ? OFFSET ?
-  `).all(...params, page_size, offset);
+  `).all(...params, pageSize, offset);
 
   res.json({ total, list: assets });
 });
@@ -60,19 +66,19 @@ router.get('/by-code/:code', auth, (req, res) => {
     LEFT JOIN departments d ON a.department_id = d.id
     LEFT JOIN locations l ON a.location_id = l.id
     LEFT JOIN suppliers s ON a.supplier_id = s.id
-    WHERE a.asset_code = ? OR a.card_code = ?
+    WHERE (a.asset_code = ? OR a.card_code = ?) AND a.deleted_at IS NULL
   `).get(req.params.code, req.params.code);
   if (!asset) return res.status(404).json({ error: '资产不存在' });
   res.json(asset);
 });
 
-router.get('/:id/qrcode', auth, async (req, res) => {
-  const asset = db.prepare('SELECT * FROM assets WHERE id = ?').get(req.params.id);
+router.get('/:id/qrcode', auth, ah(async (req, res) => {
+  const asset = db.prepare('SELECT * FROM assets WHERE id = ? AND deleted_at IS NULL').get(req.params.id);
   if (!asset) return res.status(404).json({ error: '资产不存在' });
   const url = `${req.protocol}://${req.get('host')}/asset/${asset.asset_code}`;
   const qr = await QRCode.toDataURL(url);
   res.json({ qr_code: qr, asset });
-});
+}));
 
 router.get('/:id', auth, (req, res) => {
   const asset = db.prepare(`
@@ -85,19 +91,34 @@ router.get('/:id', auth, (req, res) => {
     LEFT JOIN locations l ON a.location_id = l.id
     LEFT JOIN suppliers s ON a.supplier_id = s.id
     LEFT JOIN users u ON a.user_id = u.id
-    WHERE a.id = ?
+    WHERE a.id = ? AND a.deleted_at IS NULL
   `).get(req.params.id);
   if (!asset) return res.status(404).json({ error: '资产不存在' });
   res.json(asset);
 });
 
-router.post('/', auth, (req, res) => {
+router.post('/', auth, requirePermission('assets:create'), (req, res) => {
   const {
     asset_code, card_code, name, specification, category_id, department_id,
     user_id, user_name, supplier_id, location_id, purchase_date, book_date, status, unit,
     book_quantity, actual_quantity, remark, photo, original_value, net_value
   } = req.body;
+  if (!name || !String(name).trim()) {
+    return res.status(400).json({ error: '资产名称不能为空' });
+  }
+  const bookQty = book_quantity === undefined ? 1 : Number(book_quantity);
+  const actualQty = actual_quantity === undefined ? 1 : Number(actual_quantity);
+  if (!Number.isFinite(bookQty) || bookQty < 0 || !Number.isInteger(bookQty)) {
+    return res.status(400).json({ error: '账存数必须为非负整数' });
+  }
+  if (!Number.isFinite(actualQty) || actualQty < 0 || !Number.isInteger(actualQty)) {
+    return res.status(400).json({ error: '盘点数必须为非负整数' });
+  }
   const finalCode = asset_code || nanoid(10).toUpperCase();
+  if (asset_code) {
+    const exists = db.prepare('SELECT id FROM assets WHERE asset_code = ?').get(asset_code);
+    if (exists) return res.status(400).json({ error: '资产编码已存在' });
+  }
   const info = db.prepare(`
     INSERT INTO assets (asset_code, card_code, name, specification, category_id, department_id,
       user_id, user_name, supplier_id, location_id, purchase_date, book_date, status, unit,
@@ -107,14 +128,14 @@ router.post('/', auth, (req, res) => {
     finalCode, card_code || '', name, specification || '', category_id || null,
     department_id || null, user_id || null, user_name || null, supplier_id || null, location_id || null,
     purchase_date || null, book_date || null, status || 'in_use', unit || '台',
-    book_quantity || 1, actual_quantity || 1, remark || '', photo || '',
+    bookQty, actualQty, remark || '', photo || '',
     original_value || 0, net_value || 0
   );
   res.json({ id: info.lastInsertRowid, asset_code: finalCode });
   logOperation(req.user.id, '新增资产', `asset:${info.lastInsertRowid}`, `资产编码：${finalCode}，名称：${name}`);
 });
 
-router.put('/:id', auth, (req, res) => {
+router.put('/:id', auth, requirePermission('assets:update'), (req, res) => {
   const fields = [];
   const values = [];
   const allowed = [
@@ -123,6 +144,14 @@ router.put('/:id', auth, (req, res) => {
     'status', 'unit', 'book_quantity', 'actual_quantity', 'remark', 'photo',
     'original_value', 'net_value'
   ];
+  for (const qtyKey of ['book_quantity', 'actual_quantity']) {
+    if (qtyKey in req.body) {
+      const v = Number(req.body[qtyKey]);
+      if (!Number.isFinite(v) || v < 0 || !Number.isInteger(v)) {
+        return res.status(400).json({ error: '数量必须为非负整数' });
+      }
+    }
+  }
   for (const key of allowed) {
     if (key in req.body) {
       fields.push(`${key} = ?`);
@@ -137,9 +166,10 @@ router.put('/:id', auth, (req, res) => {
   res.json({ success: true });
 });
 
-router.delete('/:id', auth, (req, res) => {
-  db.prepare('DELETE FROM assets WHERE id = ?').run(req.params.id);
-  logOperation(req.user.id, '删除资产', `asset:${req.params.id}`, `删除了资产`);
+router.delete('/:id', auth, requirePermission('assets:delete'), (req, res) => {
+  const info = db.prepare("UPDATE assets SET deleted_at = datetime('now','localtime') WHERE id = ? AND deleted_at IS NULL").run(req.params.id);
+  if (!info.changes) return res.status(404).json({ error: '资产不存在或已删除' });
+  logOperation(req.user.id, '删除资产', `asset:${req.params.id}`, `软删除资产`);
   res.json({ success: true });
 });
 

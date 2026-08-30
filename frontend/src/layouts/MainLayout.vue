@@ -122,24 +122,16 @@ import { useRoute, useRouter } from 'vue-router';
 import { ElMessageBox, ElMessage } from 'element-plus';
 import { User as UserIcon, Monitor, Odometer, Goods, Sort, Tools, Delete, Finished, Setting, DataAnalysis, Upload, Document, Fold, Expand, ArrowDown, View, Lock, Reading } from '@element-plus/icons-vue';
 import api from '../api';
+import { useAuthStore } from '../stores/auth';
 
 const route = useRoute();
 const router = useRouter();
+const authStore = useAuthStore();
 const isCollapse = ref(false);
 const activeMenu = computed(() => route.path);
-const user = computed(() => {
-  try { return JSON.parse(localStorage.getItem('user') || 'null'); }
-  catch { return null; }
-});
-const isAdmin = computed(() => user.value?.role === 'admin');
-
-const hasPerm = (required) => {
-  const u = user.value;
-  if (!u) return false;
-  if (u.role === 'admin') return true;
-  const perms = u.permissions || [];
-  return perms.includes('*') || perms.includes(required);
-};
+const user = computed(() => authStore.user);
+const isAdmin = computed(() => authStore.isAdmin);
+const hasPerm = (required) => authStore.hasPermission(required);
 
 const defaultConfig = { system_name: '设备资产管理系统', system_logo: '' };
 const systemConfig = ref({ ...defaultConfig });
@@ -167,8 +159,8 @@ const handleCommand = async (cmd) => {
   if (cmd === 'logout') {
     try {
       await ElMessageBox.confirm('确定要退出登录吗？', '提示');
-      localStorage.removeItem('token');
-      localStorage.removeItem('user');
+      // 调用后端清除 HttpOnly Cookie，并清空前端会话
+      await authStore.logout();
       ElMessage.success('已退出');
       router.push('/login');
     } catch {}

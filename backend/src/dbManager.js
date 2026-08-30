@@ -2,6 +2,7 @@ import Database from 'better-sqlite3';
 import mysql from 'mysql2/promise';
 import mssql from 'mssql';
 import MDBReader from 'mdb-reader';
+import { translateSqliteSql } from './sqlDialect.js';
 import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
@@ -44,19 +45,38 @@ let currentAccessReader = null;
 let currentAccessPath = null;
 
 async function mysqlQuery(pool, sql, params) {
-  const [rows] = await pool.execute(sql, params || []);
-  return rows;
+  const [result] = await pool.execute(sql, params || []);
+  // 写语句（INSERT/UPDATE/DELETE）返回统一 shape；SELECT 返回行数组
+  if (Array.isArray(result)) return result;
+  return {
+    changes: result.affectedRows ?? 0,
+    lastInsertRowid: result.insertId ?? undefined,
+    warningStatus: result.warningStatus
+  };
 }
 
 async function mssqlQuery(pool, sql, params) {
+  // MSSQL 不支持 ? 占位符，替换为 @pN；并处理 LIMIT 翻译
+  const t = translateSqliteSql(sql, 'mssql');
+  const finalParams = t.swapLimitParams ? [...(params || [])].reverse() : (params || []);
+  let execSql = t.sql;
+  // 再次兜底替换 ?（translate 已处理，但保险起见）
+  let pi = 0;
+  execSql = execSql.replace(/\?/g, () => `@p${pi++}`);
   const request = pool.request();
-  if (params && params.length) {
-    for (let i = 0; i < params.length; i++) {
-      request.input(`p${i}`, params[i]);
-    }
+  finalParams.forEach((v, i) => request.input(`p${i}`, v));
+  const isInsert = /^\s*INSERT\s+(OR\s+IGNORE\s+)?INTO/i.test(execSql);
+  const result = await request.query(execSql);
+  if (isInsert) {
+    const idResult = await pool.request().query('SELECT SCOPE_IDENTITY() AS insert_id');
+    const insertId = idResult.recordset?.[0]?.insert_id;
+    return {
+      changes: result.rowsAffected?.[0] ?? 0,
+      lastInsertRowid: insertId != null && insertId !== '' ? Number(insertId) : undefined
+    };
   }
-  const result = await request.query(sql);
-  return result.recordset;
+  if (result.recordset) return result.recordset;
+  return { changes: result.rowsAffected?.[0] ?? 0 };
 }
 
 class AccessQueryAdapter {
@@ -214,7 +234,9 @@ class SyncPreparedStatement {
       return this.adapter.prepare(this.sql).all(...params);
     }
     if (this.type === 'mysql') {
-      return mysqlQuery(this.adapter, this.sql, params);
+      const t = translateSqliteSql(this.sql, 'mysql');
+      const finalParams = t.swapLimitParams ? [...params].reverse() : params;
+      return mysqlQuery(this.adapter, t.sql, finalParams);
     }
     if (this.type === 'mssql') {
       return mssqlQuery(this.adapter, this.sql, params);
@@ -229,7 +251,9 @@ class SyncPreparedStatement {
       return this.adapter.prepare(this.sql).run(...params);
     }
     if (this.type === 'mysql') {
-      return mysqlQuery(this.adapter, this.sql, params);
+      const t = translateSqliteSql(this.sql, 'mysql');
+      const finalParams = t.swapLimitParams ? [...params].reverse() : params;
+      return mysqlQuery(this.adapter, t.sql, finalParams);
     }
     if (this.type === 'mssql') {
       return mssqlQuery(this.adapter, this.sql, params);

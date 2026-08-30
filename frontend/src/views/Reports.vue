@@ -335,9 +335,8 @@ const getGroupLabel = () => {
 const formatMoney = (v) => Number(v).toLocaleString('zh-CN', { maximumFractionDigits: 2 });
 
 const handleExport = () => {
-  const token = localStorage.getItem('token');
-  const url = token ? `/api/data/export?token=${encodeURIComponent(token)}` : '/api/data/export';
-  window.open(url, '_blank');
+  // 浏览器导航会自动携带 HttpOnly Cookie，无需在 URL 中拼接 token
+  window.open('/api/data/export', '_blank');
 };
 
 onMounted(() => {

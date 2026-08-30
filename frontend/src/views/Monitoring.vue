@@ -139,7 +139,7 @@
 
 <script setup>
 import { ref, watch, onMounted, onUnmounted } from 'vue';
-import axios from 'axios';
+import api from '../api';
 
 const loading = ref(false);
 const configLoading = ref(false);
@@ -173,19 +173,19 @@ const getTableName = (name) => tableNameMap[name] || name;
 
 const fetchSystem = async () => {
   try {
-    const token = localStorage.getItem('token');
+    // 使用 api 实例（withCredentials 自动携带 HttpOnly Cookie）
     const noiseParam = hideNoise.value ? '1' : '0';
     const [sysRes, dbRes, configRes, logsRes] = await Promise.all([
-      axios.get('/api/monitoring/system', { headers: { Authorization: `Bearer ${token}` } }),
-      axios.get('/api/monitoring/database-stats', { headers: { Authorization: `Bearer ${token}` } }),
-      axios.get('/api/monitoring/config', { headers: { Authorization: `Bearer ${token}` } }),
-      axios.get(`/api/monitoring/logs?type=${logType.value}&hideNoise=${noiseParam}`, { headers: { Authorization: `Bearer ${token}` } })
+      api.get('/monitoring/system'),
+      api.get('/monitoring/database-stats'),
+      api.get('/monitoring/config'),
+      api.get(`/monitoring/logs?type=${logType.value}&hideNoise=${noiseParam}`)
     ]);
-    
-    system.value = sysRes.data;
-    dbStats.value = dbRes.data;
-    config.value = configRes.data;
-    logs.value = logsRes.data.logs || [];
+
+    system.value = sysRes;
+    dbStats.value = dbRes;
+    config.value = configRes;
+    logs.value = logsRes.logs || [];
   } catch (e) {
     console.error('Fetch monitoring error:', e.message);
   }
@@ -194,10 +194,7 @@ const fetchSystem = async () => {
 const clearOldLogs = async () => {
   if (!confirm('确定要清空所有历史日志文件吗？此操作不可恢复！')) return;
   try {
-    const token = localStorage.getItem('token');
-    await axios.post('/api/monitoring/clear-logs', {}, {
-      headers: { Authorization: `Bearer ${token}` }
-    });
+    await api.post('/monitoring/clear-logs', {});
     alert('日志已清空');
     fetchSystem();
   } catch (e) {

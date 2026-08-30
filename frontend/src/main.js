@@ -1,17 +1,39 @@
 import { createApp } from 'vue';
-import ElementPlus from 'element-plus';
-import 'element-plus/dist/index.css';
-import * as ElementPlusIconsVue from '@element-plus/icons-vue';
+import { createPinia } from 'pinia';
 import App from './App.vue';
 import router from './router';
 import './style.css';
 
+// Element Plus 按需引入：
+// - 模板中的 <el-xxx /> 组件及其样式由 vite.config.js 中
+//   unplugin-vue-components + ElementPlusResolver 自动注入，无需全局注册
+// - ElMessage / ElMessageBox 在业务代码里以 JS 方式调用（不在模板里，
+//   静态分析扫不到），它们的 JS 已由各文件显式 import，但样式必须在此
+//   显式引入，否则消息提示与确认框会失去样式
+import 'element-plus/es/components/message/style/css';
+import 'element-plus/es/components/message-box/style/css';
+
+// 仅注册模板中实际用到的 25 个图标（此前全量注册了上千个）
+import {
+  ArrowDown, Cellphone, CopyDocument, DataAnalysis, Delete, Document,
+  Download, Expand, Files, Finished, Fold, Goods, Lock, Monitor, Odometer,
+  Plus, Reading, Refresh, Setting, Sort, Tools, TopRight, Upload, User, View
+} from '@element-plus/icons-vue';
+
+const icons = {
+  ArrowDown, Cellphone, CopyDocument, DataAnalysis, Delete, Document,
+  Download, Expand, Files, Finished, Fold, Goods, Lock, Monitor, Odometer,
+  Plus, Reading, Refresh, Setting, Sort, Tools, TopRight, Upload, User, View
+};
+
 const app = createApp(App);
 
-for (const [key, component] of Object.entries(ElementPlusIconsVue)) {
+// 注册 Pinia，用于管理认证会话状态（HttpOnly Cookie 模式）
+app.use(createPinia());
+app.use(router);
+
+for (const [key, component] of Object.entries(icons)) {
   app.component(key, component);
 }
 
-app.use(ElementPlus);
-app.use(router);
 app.mount('#app');

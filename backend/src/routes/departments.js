@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import db from '../db.js';
-import { auth } from './auth.js';
+import { auth, requirePermission } from './auth.js';
 
 const router = Router();
 
@@ -9,19 +9,19 @@ router.get('/', auth, (req, res) => {
   res.json(list);
 });
 
-router.post('/', auth, (req, res) => {
+router.post('/', auth, requirePermission('departments:manage'), (req, res) => {
   const { name, manager } = req.body;
   const info = db.prepare('INSERT INTO departments (name, manager) VALUES (?, ?)').run(name, manager || '');
   res.json({ id: info.lastInsertRowid });
 });
 
-router.put('/:id', auth, (req, res) => {
+router.put('/:id', auth, requirePermission('departments:manage'), (req, res) => {
   const { name, manager } = req.body;
   db.prepare('UPDATE departments SET name=?, manager=? WHERE id=?').run(name, manager, req.params.id);
   res.json({ success: true });
 });
 
-router.delete('/:id', auth, (req, res) => {
+router.delete('/:id', auth, requirePermission('departments:manage'), (req, res) => {
   db.prepare('DELETE FROM departments WHERE id = ?').run(req.params.id);
   res.json({ success: true });
 });

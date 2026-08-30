@@ -104,7 +104,9 @@
 import { ref, reactive, computed, onMounted } from 'vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import api from '../api';
+import { useAuthStore } from '../stores/auth';
 
+const authStore = useAuthStore();
 const roleList = ref({});
 const permissionGroups = ref([]);
 const currentRoleKey = ref('');
@@ -181,10 +183,9 @@ const deleteRole = async () => {
 const syncUserPermissions = async () => {
   try {
     const res = await api.get('/permissions/user-permissions');
-    const user = JSON.parse(localStorage.getItem('user') || '{}');
-    user.permissions = res.permissions;
-    user.role_name = res.role_name;
-    localStorage.setItem('user', JSON.stringify(user));
+    // 同步更新会话内权限（以 /auth/me 为准，这里用于即时刷新前端显示）
+    authStore.permissions = Array.isArray(res.permissions) ? res.permissions : authStore.permissions;
+    if (authStore.user) authStore.user.permissions = authStore.permissions;
   } catch {}
 };
 

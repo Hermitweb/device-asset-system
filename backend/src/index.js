@@ -5,6 +5,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import fs from 'fs';
 import db from './db.js';
+import { getCurrentType } from './dbManager.js';
 import { initSchema } from './init.js';
 import authRouter from './routes/auth.js';
 import masterRouter from './routes/master.js';
@@ -20,7 +21,10 @@ import monitoringRouter from './routes/monitoring.js';
 import messagesRouter from './routes/messages.js';
 import permissionsRouter from './routes/permissions.js';
 import docsRouter from './routes/docs.js';
+import { auth, parseCookies } from './routes/auth.js';
 import rateLimit from 'express-rate-limit';
+import helmet from 'helmet';
+import { startBackupScheduler } from './backup.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -51,7 +55,7 @@ process.on('unhandledRejection', (reason, promise) => {
   writeLog('error', `Unhandled Rejection: ${reason}`);
 });
 
-initSchema(db);
+initSchema(db, { dbType: getCurrentType() || 'sqlite' });
 
 const uploadDir = path.join(__dirname, '../uploads');
 if (!fs.existsSync(uploadDir)) {
@@ -73,15 +77,56 @@ const corsOptions = {
   credentials: true
 };
 
+// P3-4 安全响应头 + CSP（图片允许 data:，样式允许内联以兼容 Element Plus，禁止内联脚本）
+app.use(helmet({
+  contentSecurityPolicy: {
+    useDefaults: true,
+    directives: {
+      'default-src': ["'self'"],
+      'img-src': ["'self'", 'data:', 'blob:'],
+      'style-src': ["'self'", "'unsafe-inline'"],
+      'script-src': ["'self'"],
+      'connect-src': ["'self'"],
+      'frame-ancestors': ["'none'"]
+    }
+  },
+  crossOriginEmbedderPolicy: false
+}));
+
 app.use(cors(corsOptions));
 app.use(express.json({ limit: '10mb' }));
-app.use(express.static(uploadDir));
+// 解析 Cookie（供 JWT 鉴权读取 das_token / das_refresh）
+app.use((req, res, next) => {
+  req.cookies = parseCookies(req);
+  next();
+});
+// 上传文件需登录后方可访问（防止未授权访问 /uploads 下的文件）
+app.use('/uploads', auth, express.static(uploadDir));
 
 const apiLimiter = rateLimit({
   windowMs: 60 * 1000,
   max: parseInt(process.env.API_RATE_LIMIT || '300'),
   standardHeaders: true,
   legacyHeaders: false,
+});
+
+// P3-3 可观测性：结构化请求日志 + 指标
+const metrics = { requests: 0, errors4xx: 0, errors5xx: 0, slowRequests: 0, startedAt: Date.now() };
+export function __getMetrics() { return { ...metrics, uptimeMs: Date.now() - metrics.startedAt }; }
+app.use((req, res, next) => {
+  const start = Date.now();
+  res.on('finish', () => {
+    const ms = Date.now() - start;
+    metrics.requests++;
+    if (res.statusCode >= 400 && res.statusCode < 500) metrics.errors4xx++;
+    if (res.statusCode >= 500) metrics.errors5xx++;
+    if (ms > 1000) metrics.slowRequests++;
+    if (req.path.startsWith('/api/') && (ms > 500 || res.statusCode >= 500)) {
+      writeLog(res.statusCode >= 500 ? 'error' : 'warn',
+        JSON.stringify({ t: new Date().toISOString(), method: req.method, path: req.originalUrl, status: res.statusCode, ms, user: req.user?.username || null }));
+    }
+  });
+  next();
 });
 
 app.use('/api/', apiLimiter);
@@ -102,13 +147,23 @@ app.use('/api/permissions', permissionsRouter);
 app.use('/api/docs', docsRouter);
 
 app.get('/api/health', (req, res) => {
-  res.json({ 
-    status: 'ok', 
+  const mem = process.memoryUsage();
+  res.json({
+    status: 'ok',
     time: new Date().toISOString(),
     uptime: process.uptime(),
     environment: NODE_ENV,
-    version: process.env.npm_package_version || 'v1.0.0'
+    version: process.env.npm_package_version || 'v1.0.0',
+    db: { type: getCurrentType() || 'sqlite' },
+    memory: { rssMB: Math.round(mem.rss / 1048576), heapUsedMB: Math.round(mem.heapUsed / 1048576) },
+    metrics: { requests: metrics.requests, errors4xx: metrics.errors4xx, errors5xx: metrics.errors5xx }
   });
+});
+
+// P3-3 指标端点（仅管理员）
+app.get('/api/metrics', auth, (req, res) => {
+  if (req.user.role !== 'admin') return res.status(403).json({ error: '仅管理员可查看指标' });
+  res.json({ ...__getMetrics(), memory: process.memoryUsage().rss, node: process.version });
 });
 
 app.use((req, res, next) => {
@@ -151,9 +206,21 @@ const server = app.listen(PORT, () => {
   console.log(`  地址: http://localhost:${PORT}`);
   console.log(`  数据库: ${path.join(__dirname, '../data/asset.db')}`);
   console.log(`  日志目录: ${LOG_DIR}`);
-  console.log(`  默认账号: admin / admin123\n`);
-  
+
+  if (NODE_ENV !== 'production') {
+    console.warn('[安全提示] 当前为开发模式，错误信息可能向客户端泄露堆栈。生产部署请设置 NODE_ENV=production。');
+  }
+  if (NODE_ENV === 'production' && !process.env.CORS_ORIGINS) {
+    console.warn('[安全提示] 生产环境未配置 CORS_ORIGINS，将回退到内置白名单；如需放宽请显式设置以逗号分隔的允许源。');
+  }
+  const dbType = getCurrentType() || 'sqlite';
+  if (dbType !== 'sqlite') {
+    console.error(`\n[数据库不兼容] 当前数据库类型为 "${dbType}"。本系统后端仅对 SQLite 做了完整适配（MySQL/SQL Server/Access 为实验性、功能不完整）。\n  如需切换，请修改 backend/.env 的 DB_TYPE=sqlite 并重启；前端数据库切换界面也已禁用非 SQLite 选项。`);
+  }
+  console.warn('[安全提示] 默认管理员账号 admin/admin123 已启用强制改密，请首次登录后立即修改密码。');
+
   writeLog('info', `Server started on port ${PORT}, environment: ${NODE_ENV}`);
+  startBackupScheduler();
 });
 
 process.on('SIGTERM', () => {

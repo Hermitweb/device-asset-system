@@ -1,6 +1,7 @@
 import { Router } from 'express';
+import { ah } from '../asyncHandler.js';
 import db from '../db.js';
-import { auth, hashPassword } from './auth.js';
+import { auth, requireRole, requirePermission, hashPassword } from './auth.js';
 
 const router = Router();
 
@@ -8,21 +9,35 @@ router.get('/categories', auth, (req, res) => {
   res.json(db.prepare('SELECT * FROM categories ORDER BY id').all());
 });
 
-router.post('/categories', auth, (req, res) => {
+router.post('/categories', auth, requirePermission('categories:manage'), (req, res) => {
   const { name, code, depreciation_rate, useful_life } = req.body;
+  if (!name || !String(name).trim()) {
+    return res.status(400).json({ error: '类别名称不能为空' });
+  }
+  // code 有 UNIQUE 约束：未提供时自动生成唯一编码，避免空串冲突导致 500
+  const finalCode = code && String(code).trim()
+    ? String(code).trim()
+    : 'CAT' + Date.now().toString(36).toUpperCase() + Math.floor(Math.random() * 900 + 100);
   const info = db.prepare('INSERT INTO categories (name, code, depreciation_rate, useful_life) VALUES (?, ?, ?, ?)')
-    .run(name, code || '', depreciation_rate || 0, useful_life || 0);
+    .run(name, finalCode, depreciation_rate || 0, useful_life || 0);
   res.json({ id: info.lastInsertRowid });
 });
 
-router.put('/categories/:id', auth, (req, res) => {
+router.put('/categories/:id', auth, requirePermission('categories:manage'), (req, res) => {
   const { name, code, depreciation_rate, useful_life } = req.body;
-  db.prepare('UPDATE categories SET name=?, code=?, depreciation_rate=?, useful_life=? WHERE id=?')
-    .run(name, code, depreciation_rate, useful_life, req.params.id);
+  const fields = [];
+  const values = [];
+  if (name !== undefined) { fields.push('name=?'); values.push(name); }
+  if (code !== undefined) { fields.push('code=?'); values.push(code); }
+  if (depreciation_rate !== undefined) { fields.push('depreciation_rate=?'); values.push(depreciation_rate); }
+  if (useful_life !== undefined) { fields.push('useful_life=?'); values.push(useful_life); }
+  if (!fields.length) return res.status(400).json({ error: '没有需要更新的字段' });
+  values.push(req.params.id);
+  db.prepare(`UPDATE categories SET ${fields.join(', ')} WHERE id=?`).run(...values);
   res.json({ success: true });
 });
 
-router.delete('/categories/:id', auth, (req, res) => {
+router.delete('/categories/:id', auth, requirePermission('categories:manage'), (req, res) => {
   db.prepare('DELETE FROM categories WHERE id = ?').run(req.params.id);
   res.json({ success: true });
 });
@@ -31,21 +46,28 @@ router.get('/suppliers', auth, (req, res) => {
   res.json(db.prepare('SELECT * FROM suppliers ORDER BY id').all());
 });
 
-router.post('/suppliers', auth, (req, res) => {
+router.post('/suppliers', auth, requirePermission('suppliers:manage'), (req, res) => {
   const { name, contact, phone, address } = req.body;
   const info = db.prepare('INSERT INTO suppliers (name, contact, phone, address) VALUES (?, ?, ?, ?)')
     .run(name, contact || '', phone || '', address || '');
   res.json({ id: info.lastInsertRowid });
 });
 
-router.put('/suppliers/:id', auth, (req, res) => {
+router.put('/suppliers/:id', auth, requirePermission('suppliers:manage'), (req, res) => {
   const { name, contact, phone, address } = req.body;
-  db.prepare('UPDATE suppliers SET name=?, contact=?, phone=?, address=? WHERE id=?')
-    .run(name, contact, phone, address, req.params.id);
+  const fields = [];
+  const values = [];
+  if (name !== undefined) { fields.push('name=?'); values.push(name); }
+  if (contact !== undefined) { fields.push('contact=?'); values.push(contact); }
+  if (phone !== undefined) { fields.push('phone=?'); values.push(phone); }
+  if (address !== undefined) { fields.push('address=?'); values.push(address); }
+  if (!fields.length) return res.status(400).json({ error: '没有需要更新的字段' });
+  values.push(req.params.id);
+  db.prepare(`UPDATE suppliers SET ${fields.join(', ')} WHERE id=?`).run(...values);
   res.json({ success: true });
 });
 
-router.delete('/suppliers/:id', auth, (req, res) => {
+router.delete('/suppliers/:id', auth, requirePermission('suppliers:manage'), (req, res) => {
   db.prepare('DELETE FROM suppliers WHERE id = ?').run(req.params.id);
   res.json({ success: true });
 });
@@ -54,29 +76,35 @@ router.get('/locations', auth, (req, res) => {
   res.json(db.prepare('SELECT * FROM locations ORDER BY id').all());
 });
 
-router.post('/locations', auth, (req, res) => {
+router.post('/locations', auth, requirePermission('locations:manage'), (req, res) => {
   const { name, description } = req.body;
   const info = db.prepare('INSERT INTO locations (name, description) VALUES (?, ?)').run(name, description || '');
   res.json({ id: info.lastInsertRowid });
 });
 
-router.put('/locations/:id', auth, (req, res) => {
+router.put('/locations/:id', auth, requirePermission('locations:manage'), (req, res) => {
   const { name, description } = req.body;
-  db.prepare('UPDATE locations SET name=?, description=? WHERE id=?').run(name, description, req.params.id);
+  const fields = [];
+  const values = [];
+  if (name !== undefined) { fields.push('name=?'); values.push(name); }
+  if (description !== undefined) { fields.push('description=?'); values.push(description); }
+  if (!fields.length) return res.status(400).json({ error: '没有需要更新的字段' });
+  values.push(req.params.id);
+  db.prepare(`UPDATE locations SET ${fields.join(', ')} WHERE id=?`).run(...values);
   res.json({ success: true });
 });
 
-router.delete('/locations/:id', auth, (req, res) => {
+router.delete('/locations/:id', auth, requirePermission('locations:manage'), (req, res) => {
   db.prepare('DELETE FROM locations WHERE id = ?').run(req.params.id);
   res.json({ success: true });
 });
 
 router.get('/users', auth, (req, res) => {
-  const users = db.prepare('SELECT id, username, real_name, role, phone, department_id, created_at FROM users').all();
+  const users = db.prepare('SELECT id, username, real_name, role, phone, department_id, created_at FROM users WHERE deleted_at IS NULL').all();
   res.json(users);
 });
 
-router.post('/users', auth, async (req, res) => {
+router.post('/users', auth, requireRole('admin'), ah(async (req, res) => {
   const { username, password, real_name, role, phone, department_id } = req.body;
   if (!username || !password) {
     return res.status(400).json({ error: '用户名和密码不能为空' });
@@ -92,26 +120,46 @@ router.post('/users', auth, async (req, res) => {
   const info = db.prepare('INSERT INTO users (username, password, real_name, role, phone, department_id) VALUES (?, ?, ?, ?, ?, ?)')
     .run(username, hashedPassword, real_name, role || 'user', phone || '', department_id || null);
   res.json({ id: info.lastInsertRowid });
-});
+}));
 
-router.put('/users/:id', auth, async (req, res) => {
-  const { real_name, role, phone, department_id, password } = req.body;
-  if (password && password.length >= 6) {
-    const hashedPassword = await hashPassword(password);
-    db.prepare('UPDATE users SET real_name=?, role=?, phone=?, department_id=?, password=? WHERE id=?')
-      .run(real_name, role, phone, department_id, hashedPassword, req.params.id);
-  } else {
-    db.prepare('UPDATE users SET real_name=?, role=?, phone=?, department_id=? WHERE id=?')
-      .run(real_name, role, phone, department_id, req.params.id);
+router.put('/users/:id', auth, requireRole('admin'), ah(async (req, res) => {
+  try {
+    const { real_name, role, phone, department_id, password } = req.body;
+    // 部分更新：仅修改提供的字段，避免缺省字段触发 NOT NULL / 覆盖已有数据
+    const fields = [];
+    const values = [];
+    if (real_name !== undefined) { fields.push('real_name=?'); values.push(real_name); }
+    if (role !== undefined) {
+      if (!['admin', 'operator', 'viewer', 'user'].includes(role)) {
+        return res.status(400).json({ error: '无效的角色值' });
+      }
+      fields.push('role=?'); values.push(role);
+    }
+    if (phone !== undefined) { fields.push('phone=?'); values.push(phone); }
+    if (department_id !== undefined) { fields.push('department_id=?'); values.push(department_id); }
+    if (password !== undefined) {
+      if (String(password).length < 6) {
+        return res.status(400).json({ error: '密码长度不能少于 6 位' });
+      }
+      const hashedPassword = await hashPassword(password);
+      fields.push('password=?'); values.push(hashedPassword);
+    }
+    if (!fields.length) return res.status(400).json({ error: '没有需要更新的字段' });
+    values.push(req.params.id);
+    db.prepare(`UPDATE users SET ${fields.join(', ')} WHERE id=?`).run(...values);
+    res.json({ success: true });
+  } catch (e) {
+    console.error('[users:update]', e.message);
+    res.status(500).json({ error: '更新用户失败' });
   }
-  res.json({ success: true });
-});
+}));
 
-router.delete('/users/:id', auth, (req, res) => {
+router.delete('/users/:id', auth, requireRole('admin'), (req, res) => {
   if (parseInt(req.params.id) === req.user.id) {
     return res.status(400).json({ error: '不能删除自己的账号' });
   }
-  db.prepare('DELETE FROM users WHERE id = ?').run(req.params.id);
+  const info = db.prepare("UPDATE users SET deleted_at = datetime('now','localtime') WHERE id = ? AND deleted_at IS NULL").run(req.params.id);
+  if (!info.changes) return res.status(404).json({ error: '用户不存在或已删除' });
   res.json({ success: true });
 });
 

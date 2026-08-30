@@ -370,14 +370,14 @@ const resetFields = () => {
 };
 
 const doExport = () => {
-  const token = localStorage.getItem('token');
   const params = new URLSearchParams();
   params.set('fields', selectedFields.value.join(','));
   if (filters.keyword) params.set('keyword', filters.keyword);
   if (filters.category_id) params.set('category_id', filters.category_id);
   if (filters.department_id) params.set('department_id', filters.department_id);
   if (filters.status) params.set('status', filters.status);
-  const url = `/api/data/export?${params.toString()}&token=${encodeURIComponent(token)}`;
+  // 浏览器导航会自动携带 HttpOnly Cookie，无需在 URL 中拼接 token
+  const url = `/api/data/export?${params.toString()}`;
   showExportDialog.value = false;
   window.open(url, '_blank');
 };
