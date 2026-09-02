@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { ah } from '../asyncHandler.js';
 import db from '../db.js';
 import { auth, requireRole, requirePermission, hashPassword } from './auth.js';
+import { getAllRoleKeys } from '../rbac.js';
 
 const router = Router();
 
@@ -130,7 +131,8 @@ router.put('/users/:id', auth, requireRole('admin'), ah(async (req, res) => {
     const values = [];
     if (real_name !== undefined) { fields.push('real_name=?'); values.push(real_name); }
     if (role !== undefined) {
-      if (!['admin', 'operator', 'viewer', 'user'].includes(role)) {
+      // 角色键须存在于 rbac.js 的内置角色或系统自定义角色中（原白名单遗漏 manager、且含不存在的 user）
+      if (!getAllRoleKeys().includes(role)) {
         return res.status(400).json({ error: '无效的角色值' });
       }
       fields.push('role=?'); values.push(role);

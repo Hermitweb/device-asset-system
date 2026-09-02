@@ -35,6 +35,13 @@ const routes = [
       { path: 'monitoring', name: 'Monitoring', component: () => import('../views/Monitoring.vue'), meta: { title: '系统监控', permission: 'monitoring:view' } },
       { path: 'api-docs', name: 'ApiDocs', component: () => import('../views/ApiDocs.vue'), meta: { title: 'API 文档', requiresAdmin: true } }
     ]
+  },
+  // 扫码入口：二维码内容为 /asset/<资产编码>，未登录时由下方 guard 跳转登录并带 redirect
+  {
+    path: '/asset/:code',
+    name: 'AssetByCode',
+    component: () => import('../views/AssetDetail.vue'),
+    meta: { title: '资产详情', permission: 'assets:view' }
   }
 ];
 

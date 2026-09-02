@@ -95,7 +95,7 @@ cp .env.example .env
 |------|:----:|--------|------|
 | `NODE_ENV` | 生产必填 | `development` | `production` 时：关闭错误堆栈向客户端泄露、Cookie 附加 `Secure` 标志 |
 | `JWT_SECRET` | **生产必填** | 无 | JWT 签名密钥，生产须为 **≥32 字节强随机值**（`openssl rand -hex 32`）。生产未设置**直接拒绝启动**；开发未设置则使用一次性随机密钥（重启即失效）并告警 |
-| `JWT_ACCESS_TTL` | 否 | `15m` | 访问令牌有效期（支持 `s/m/h/d` 单位） |
+| `JWT_ACCESS_TTL` | 否 | `15m` | 访问令牌有效期（支持 `s/m/h/d` 单位）。未设置时**回退**读取 `JWT_EXPIRES_IN` |
 | `JWT_REFRESH_TTL` | 否 | `7d` | 刷新令牌有效期（存于 HttpOnly Cookie，路径 `/auth`） |
 | `JWT_ISSUER` | 否 | `device-asset-system` | 令牌签发者（issuer） |
 | `JWT_AUDIENCE` | 否 | `device-asset-system-client` | 令牌受众（audience） |
@@ -105,7 +105,7 @@ cp .env.example .env
 | `API_RATE_LIMIT` | 否 | `300` | `/api/*` 全局限流（次/分钟） |
 | `BACKUP_KEEP` | 否 | `14` | 自动备份保留份数 |
 
-> **注意**：`.env.example` 中还存在 `JWT_EXPIRES_IN=24h` 一项，但当前代码实际读取的是 `JWT_ACCESS_TTL` / `JWT_REFRESH_TTL`，`JWT_EXPIRES_IN` 不会被读取。配置令牌有效期请使用后两者。
+> **注意**：旧版 `.env.example` 中的 `JWT_EXPIRES_IN=24h` 代码从未读取，属无效配置。现已改为兼容回退——未设置 `JWT_ACCESS_TTL` 时才会回退读取 `JWT_EXPIRES_IN`（仅作用于访问令牌，刷新令牌不受影响）。新部署请统一使用 `JWT_ACCESS_TTL` / `JWT_REFRESH_TTL` 两项，并删除 `JWT_EXPIRES_IN`；存量部署若不改配置，原有 `JWT_EXPIRES_IN` 将继续生效。
 
 生产 `.env` 示例：
 

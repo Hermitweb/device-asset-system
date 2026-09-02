@@ -15,6 +15,15 @@ router.post('/import', auth, requirePermission('assets:import'), (req, res) => {
       return res.status(400).json({ error: '单次导入最多 5000 条' });
     }
 
+    // 导入模式：insert=仅新增（已存在编码跳过）；update=已存在编码按行更新；overwrite=已存在编码先删除再插入
+    // 兼容前端旧取值：upsert 视同 update，replace 视同 overwrite
+    const rawMode = String(req.body.mode || 'insert');
+    const MODE_ALIASES = { upsert: 'update', replace: 'overwrite' };
+    const mode = MODE_ALIASES[rawMode] || rawMode;
+    if (!['insert', 'update', 'overwrite'].includes(mode)) {
+      return res.status(400).json({ error: '无效的导入模式' });
+    }
+
     const categoriesMap = {};
     const deptMap = {};
     const locMap = {};
@@ -40,11 +49,26 @@ router.post('/import', auth, requirePermission('assets:import'), (req, res) => {
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
 
+    // update 模式：仅覆盖可导入字段，保留原 id / created_at
+    const updateAsset = db.prepare(`
+      UPDATE assets SET
+        card_code=?, name=?, specification=?, category_id=?, department_id=?,
+        supplier_id=?, location_id=?, purchase_date=?, book_date=?, status=?, unit=?,
+        book_quantity=?, actual_quantity=?, remark=?, original_value=?, net_value=?,
+        updated_at=datetime('now','localtime')
+      WHERE asset_code=? AND deleted_at IS NULL
+    `);
+
+    // overwrite 模式：按资产编码删除后重新插入（与 insert 共用同一条 INSERT 语句）
+    const deleteAssetByCode = db.prepare('DELETE FROM assets WHERE asset_code = ?');
+
     const existingCodes = new Set(
       db.prepare('SELECT asset_code FROM assets').all().map((r) => r.asset_code)
     );
     const seenCodes = new Set();
     let skipped = 0;
+    let inserted = 0;
+    let updated = 0;
 
     const importAll = db.transaction((rows) => {
       for (const row of rows) {
@@ -118,20 +142,35 @@ router.post('/import', auth, requirePermission('assets:import'), (req, res) => {
         const netValue = Number(row['净值']) || originalValue;
 
         if (!assetCode) { skipped++; continue; }
-        if (existingCodes.has(assetCode) || seenCodes.has(assetCode)) { skipped++; continue; }
+        // 同批次内重复编码一律跳过，避免 update/overwrite 被后续重复行二次覆盖
+        if (seenCodes.has(assetCode)) { skipped++; continue; }
         seenCodes.add(assetCode);
 
-        insertAsset.run(
-          assetCode, cardCode, name, spec, categoryId, deptId,
+        const values = [
+          cardCode, name, spec, categoryId, deptId,
           supplierId, locationId, purchaseDate, bookDate, status, unit,
           bookQty, actualQty, remark, originalValue, netValue
-        );
+        ];
+
+        if (existingCodes.has(assetCode)) {
+          if (mode === 'insert') { skipped++; continue; }
+          if (mode === 'update') {
+            updateAsset.run(...values, assetCode);
+            updated++;
+            continue;
+          }
+          // overwrite：先删除再插入
+          deleteAssetByCode.run(assetCode);
+        }
+
+        insertAsset.run(assetCode, ...values);
+        inserted++;
       }
     });
 
     importAll(data);
 
-    res.json({ success: true, imported: data.length - skipped, skipped });
+    res.json({ success: true, imported: inserted, updated, skipped, mode });
   } catch (error) {
     console.error('Import error:', error);
     res.status(500).json({ error: '导入失败: ' + error.message });

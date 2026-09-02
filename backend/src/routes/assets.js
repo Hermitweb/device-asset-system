@@ -72,6 +72,25 @@ router.get('/by-code/:code', auth, (req, res) => {
   res.json(asset);
 });
 
+// 扫码入口：按资产编码查询（二维码内容为 /asset/<asset_code>）
+// 必须声明在 '/:id/qrcode' 与 '/:id' 之前，避免被参数路由抢占
+router.get('/code/:code', auth, requirePermission('assets:view'), (req, res) => {
+  const asset = db.prepare(`
+    SELECT a.*, c.name as category_name, d.name as department_name,
+           l.name as location_name, s.name as supplier_name,
+           COALESCE(NULLIF(a.user_name, ''), u.real_name) as user_name
+    FROM assets a
+    LEFT JOIN categories c ON a.category_id = c.id
+    LEFT JOIN departments d ON a.department_id = d.id
+    LEFT JOIN locations l ON a.location_id = l.id
+    LEFT JOIN suppliers s ON a.supplier_id = s.id
+    LEFT JOIN users u ON a.user_id = u.id
+    WHERE a.asset_code = ? AND a.deleted_at IS NULL
+  `).get(req.params.code);
+  if (!asset) return res.status(404).json({ error: '资产不存在' });
+  res.json(asset);
+});
+
 router.get('/:id/qrcode', auth, ah(async (req, res) => {
   const asset = db.prepare('SELECT * FROM assets WHERE id = ? AND deleted_at IS NULL').get(req.params.id);
   if (!asset) return res.status(404).json({ error: '资产不存在' });

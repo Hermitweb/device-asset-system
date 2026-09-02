@@ -58,11 +58,18 @@ const loading = ref(false);
 const loadDetail = async () => {
   loading.value = true;
   try {
-    asset.value = await api.get(`/assets/${route.params.id}`);
-    try {
-      const qr = await api.get(`/assets/${route.params.id}/qrcode`);
-      qrCode.value = qr.qr_code;
-    } catch {}
+    // 支持两种入口：/assets/:id（列表跳转）与 /asset/:code（扫码跳转，先按编码换取资产记录）
+    const { id, code } = route.params;
+    const detail = code
+      ? await api.get(`/assets/code/${encodeURIComponent(code)}`)
+      : await api.get(`/assets/${id}`);
+    asset.value = detail;
+    if (detail?.id) {
+      try {
+        const qr = await api.get(`/assets/${detail.id}/qrcode`);
+        qrCode.value = qr.qr_code;
+      } catch {}
+    }
   } finally {
     loading.value = false;
   }

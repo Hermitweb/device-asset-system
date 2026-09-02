@@ -48,8 +48,8 @@
               <span><strong>导入模式：</strong></span>
               <el-radio-group v-model="importMode">
                 <el-radio value="insert">新增（跳过已存在的资产编码）</el-radio>
-                <el-radio value="upsert">增量更新（按资产编码更新或新增）</el-radio>
-                <el-radio value="replace">覆盖（先删除全部再导入）</el-radio>
+                <el-radio value="update">增量更新（已存在的资产编码按行更新）</el-radio>
+                <el-radio value="overwrite">覆盖（已存在的资产编码先删除再重新导入）</el-radio>
               </el-radio-group>
             </div>
 
@@ -248,14 +248,20 @@ const confirmImport = async () => {
       mode: importMode.value 
     });
     
+    const inserted = res.imported || 0;
+    const updated = res.updated || 0;
+    const skippedCount = res.skipped || 0;
+
     importHistory.value.unshift({
       id: Date.now(),
       status: 'success',
-      count: res.imported || validData.length,
+      count: inserted + updated,
       time: new Date().toLocaleString('zh-CN')
     });
 
-    ElMessage.success(`导入成功，共导入 ${res.imported || validData.length} 条数据`);
+    ElMessage.success(
+      `导入成功：新增 ${inserted} 条，更新 ${updated} 条，跳过 ${skippedCount} 条`
+    );
     resetPreview();
   } catch (e) {
     importHistory.value.unshift({

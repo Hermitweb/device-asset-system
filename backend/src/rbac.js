@@ -109,6 +109,17 @@ export function resolvePermissions(role) {
   return r.permissions || [];
 }
 
+// 系统内置角色 + system_configs 中自定义角色的全部角色键
+export function getAllRoleKeys() {
+  const d = getCurrentDb() || db;
+  let custom = {};
+  try {
+    const cfg = d.prepare("SELECT value FROM system_configs WHERE [key] = 'role_permissions'").get();
+    if (cfg && cfg.value) custom = JSON.parse(cfg.value);
+  } catch {}
+  return Object.keys({ ...DEFAULT_ROLES, ...custom });
+}
+
 export function hasPermission(userRole, userPermissions, required) {
   if (userRole === 'admin') return true;
   const perms = userPermissions || [];

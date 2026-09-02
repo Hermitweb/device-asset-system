@@ -27,7 +27,8 @@ if (!JWT_SECRET) {
     '[安全告警] 未配置 JWT_SECRET，已使用临时随机密钥（每次重启失效）。生产环境必须通过环境变量设置固定强密钥。'
   );
 }
-const ACCESS_TTL = process.env.JWT_ACCESS_TTL || '15m';
+// JWT_EXPIRES_IN 为历史配置项（见 .env.example 旧版本），保留回退以免存量部署配置失效
+const ACCESS_TTL = process.env.JWT_ACCESS_TTL || process.env.JWT_EXPIRES_IN || '15m';
 const REFRESH_TTL = process.env.JWT_REFRESH_TTL || '7d';
 const COOKIE_SECURE = NODE_ENV === 'production';
 

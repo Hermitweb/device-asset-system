@@ -113,7 +113,7 @@ const currentRoleKey = ref('');
 const createRoleDialog = ref(false);
 const newRole = reactive({ key: '', name: '', description: '' });
 
-const SYSTEM_ROLES = ['admin', 'user', 'manager', 'operator', 'viewer'];
+const SYSTEM_ROLES = ['admin', 'manager', 'operator', 'viewer'];
 
 const currentRole = computed(() => roleList.value[currentRoleKey.value] || { name: '', description: '', permissions: [] });
 const isSystemRole = computed(() => SYSTEM_ROLES.includes(currentRoleKey.value));
