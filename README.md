@@ -2,12 +2,22 @@
 
 基于 Vue 3 + Node.js 构建的全栈式设备资产管理系统，支持资产全生命周期管理（入库 → 领用 → 调拨 → 维修 → 报废），适用于企事业单位、工厂、学校等需要精细化固定资产管理的场景。
 
+![Release](https://img.shields.io/badge/Release-v1.0.0-blue.svg)
 ![License](https://img.shields.io/badge/License-MIT-green.svg)
 ![Node.js](https://img.shields.io/badge/Node.js-≥18-green.svg)
 ![Vue](https://img.shields.io/badge/Vue-3.x-4FC08D.svg)
 ![Express](https://img.shields.io/badge/Express-4.x-444444.svg)
 
 ---
+
+## 文档
+
+| 文档 | 说明 |
+|------|------|
+| [项目信息文档](docs/project-info.md) | 项目定位、功能模块总览、角色权限矩阵、技术架构 |
+| [部署文档](docs/deployment.md) | 环境要求、生产部署（PM2 / Nginx）、多数据库配置、备份恢复、安全检查清单 |
+| [用户使用手册](docs/user-guide.md) | 登录与各模块操作指引、角色能力对照、常见问题 |
+| [架构审计报告](docs/architecture-audit-report.md) | 架构评审与加固记录 |
 
 ## 目录
 
@@ -192,7 +202,7 @@ device_asset_system/
 ### 1. 克隆并安装
 
 ```bash
-git clone https://github.com/your-org/device-asset-system.git
+git clone https://github.com/Hermitweb/device-asset-system.git
 cd device-asset-system
 
 # 安装后端依赖
@@ -223,12 +233,14 @@ npm run dev          # http://localhost:5173
 ```bash
 # 构建前端
 cd frontend
-npm run build
+npm run build        # 产物输出到 frontend/dist/
 
-# 生产模式运行后端（同时提供前端静态资源）
+# 生产模式启动后端 API（默认 http://localhost:3000）
 cd ../backend
-npm start            # http://localhost:3000
+npm start
 ```
+
+> ⚠️ 注意：后端仅提供 API 与 `/uploads` 静态文件，**不托管前端构建产物**。生产环境请使用 Nginx 托管 `frontend/dist/` 并反向代理 `/api`，完整配置见 [部署文档](docs/deployment.md)。
 
 ### 3. 登录系统
 
@@ -318,8 +330,8 @@ pm2 startup systemd   # 开机自启
 
 ### 数据库迁移生产部署
 
-1. 编辑 `backend/.env` 或通过系统设置页面配置
-2. 选择数据库类型（推荐 MySQL）
+1. 管理员登录后进入「系统设置 → 数据库连接」（连接信息持久化于 `backend/data/db_config.json`）
+2. 选择数据库类型（生产推荐 **SQLite**，经过完整回归验证；MySQL 可选，MSSQL 存在部分语法限制详见[部署文档](docs/deployment.md)）
 3. 填入连接信息
 4. 点击「测试连接」→「应用并切换」
 5. 在 SQLite 源库导出数据后，通过「数据导入」同步到新库
@@ -329,7 +341,7 @@ pm2 startup systemd   # 开机自启
 - [ ] 修改默认 JWT_SECRET
 - [ ] 使用 HTTPS + 有效证书
 - [ ] 关闭调试模式（NODE_ENV=production）
-- [ ] 配置日志轮转
+- [ ] 配置日志清理策略（系统按天分文件、无自动清理，需外部计划任务，见部署文档）
 - [ ] 定期备份数据库
 - [ ] 配置防火墙仅开放 80/443 端口
 - [ ] 设置强密码策略
@@ -392,16 +404,15 @@ curl -X POST http://localhost:3000/api/warnings/close \
 
 ## 默认账号
 
-系统初始化后自动创建以下账号：
+系统初始化后**仅创建一个**超级管理员账号：
 
 | 用户名 | 密码 | 角色 | 权限范围 |
 |--------|------|------|---------|
 | `admin` | `admin123` | 系统管理员 | 全部权限 |
-| `manager` | `123456` | 资产管理员 | 业务全权限 |
-| `operator` | `123456` | 操作员 | 基础操作 |
-| `viewer` | `123456` | 查看者 | 只读 |
 
-⚠️ **生产环境务必修改默认密码**。自本版本起，使用初始默认口令 `admin123` 的管理员在首次登录时会被强制要求修改密码（后端 `force_pwd_change` 标记 + 前端跳转）。
+其他角色（资产管理员 / 操作员 / 查看者）账号由管理员登录后在「用户管理」中创建并分配角色，各角色权限矩阵见[项目信息文档](docs/project-info.md)。
+
+⚠️ **生产环境务必修改默认密码**。使用初始默认口令 `admin123` 的管理员在首次登录时会被强制要求修改密码（后端 `force_pwd_change` 标记 + 前端跳转）。
 
 ---
 
