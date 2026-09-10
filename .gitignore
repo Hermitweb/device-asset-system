@@ -55,3 +55,9 @@ test_security.js
 
 # Runtime backups
 backend/backups/
+
+# DB config may contain credentials - use db_config.example.json as template
+backend/data/db_config.json
+
+# Mimosa 安全扫描产物
+.mimosa/

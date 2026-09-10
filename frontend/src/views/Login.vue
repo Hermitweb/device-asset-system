@@ -15,9 +15,6 @@
         </el-form-item>
         <el-button type="primary" size="large" style="width: 100%" :loading="loading" @click="handleLogin">登录</el-button>
       </el-form>
-      <div class="login-tip">
-        演示账号用户名: admin（请勿使用弱密码）
-      </div>
     </div>
   </div>
 </template>
@@ -127,11 +124,5 @@ const handleLogin = async () => {
 }
 .login-form {
   margin-top: 20px;
-}
-.login-tip {
-  text-align: center;
-  margin-top: 20px;
-  color: #909399;
-  font-size: 12px;
 }
 </style>

@@ -30,6 +30,11 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const app = express();
+// 反向代理（Nginx 等）部署时设置环境变量 TRUST_PROXY=true，
+// 使限流与安全日志按 X-Forwarded-For 的真实客户端 IP 生效（否则全站共享代理 IP 的限流额度，正常用户会被误锁）
+if (process.env.TRUST_PROXY === 'true') {
+  app.set('trust proxy', 1);
+}
 const PORT = process.env.PORT || 3000;
 const NODE_ENV = process.env.NODE_ENV || 'development';
 const LOG_DIR = path.join(__dirname, '../logs');
@@ -87,14 +92,23 @@ app.use(helmet({
       'style-src': ["'self'", "'unsafe-inline'"],
       'script-src': ["'self'"],
       'connect-src': ["'self'"],
-      'frame-ancestors': ["'none'"]
+      'frame-ancestors': ["'none'"],
+      // 本应用为纯 HTTP 服务（开发/内网），必须移除该默认指令：
+      // 它会把所有 http 子资源强制升级为 https，localhost 因属"潜在可信源"被豁免，
+      // 但用局域网 IP（如 192.168.x.x）访问时子资源全部 ERR_SSL_PROTOCOL_ERROR
+      'upgrade-insecure-requests': null
     }
   },
-  crossOriginEmbedderPolicy: false
+  crossOriginEmbedderPolicy: false,
+  // 这两个头在纯 HTTP + 局域网 IP 场景下会被浏览器判定"不可信来源"而忽略，
+  // 只产生控制台告警、无实际收益，故关闭（生产 HTTPS 部署时可按需恢复）
+  crossOriginOpenerPolicy: false,
+  originAgentCluster: false
 }));
 
 app.use(cors(corsOptions));
-app.use(express.json({ limit: '10mb' }));
+// 2MB 上限：覆盖 Excel 导入 JSON 载荷（单次最多 5000 行）并收紧攻击面
+app.use(express.json({ limit: '2mb' }));
 // 解析 Cookie（供 JWT 鉴权读取 das_token / das_refresh）
 app.use((req, res, next) => {
   req.cookies = parseCookies(req);
@@ -102,6 +116,8 @@ app.use((req, res, next) => {
 });
 // 上传文件需登录后方可访问（防止未授权访问 /uploads 下的文件）
 app.use('/uploads', auth, express.static(uploadDir));
+// 站点图标：浏览器对每个源都会自动请求 /favicon.ico，缺省时产生 404 噪音
+app.get('/favicon.ico', (req, res) => res.sendFile(path.join(__dirname, '../public/favicon.ico')));
 
 const apiLimiter = rateLimit({
   windowMs: 60 * 1000,
@@ -148,13 +164,15 @@ app.use('/api/docs', docsRouter);
 
 app.get('/api/health', (req, res) => {
   const mem = process.memoryUsage();
+  let dbOk = true;
+  try { db.prepare('SELECT 1').get(); } catch { dbOk = false; }
   res.json({
-    status: 'ok',
+    status: dbOk ? 'ok' : 'degraded',
     time: new Date().toISOString(),
     uptime: process.uptime(),
     environment: NODE_ENV,
     version: process.env.npm_package_version || 'v1.0.0',
-    db: { type: getCurrentType() || 'sqlite' },
+    db: { type: getCurrentType() || 'sqlite', ok: dbOk },
     memory: { rssMB: Math.round(mem.rss / 1048576), heapUsedMB: Math.round(mem.heapUsed / 1048576) },
     metrics: { requests: metrics.requests, errors4xx: metrics.errors4xx, errors5xx: metrics.errors5xx }
   });

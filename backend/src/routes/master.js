@@ -3,6 +3,7 @@ import { ah } from '../asyncHandler.js';
 import db from '../db.js';
 import { auth, requireRole, requirePermission, hashPassword } from './auth.js';
 import { getAllRoleKeys } from '../rbac.js';
+import { validatePasswordStrength } from '../password.js';
 
 const router = Router();
 
@@ -110,8 +111,12 @@ router.post('/users', auth, requireRole('admin'), ah(async (req, res) => {
   if (!username || !password) {
     return res.status(400).json({ error: '用户名和密码不能为空' });
   }
-  if (password.length < 6) {
-    return res.status(400).json({ error: '密码长度不能少于 6 位' });
+  const pwdError = validatePasswordStrength(password);
+  if (pwdError) {
+    return res.status(400).json({ error: pwdError });
+  }
+  if (process.env.NODE_ENV === 'production' && String(username).startsWith('audit_')) {
+    return res.status(400).json({ error: '生产环境禁止创建测试前缀（audit_）账号' });
   }
   const existing = db.prepare('SELECT id FROM users WHERE username = ?').get(username);
   if (existing) {
@@ -140,8 +145,9 @@ router.put('/users/:id', auth, requireRole('admin'), ah(async (req, res) => {
     if (phone !== undefined) { fields.push('phone=?'); values.push(phone); }
     if (department_id !== undefined) { fields.push('department_id=?'); values.push(department_id); }
     if (password !== undefined) {
-      if (String(password).length < 6) {
-        return res.status(400).json({ error: '密码长度不能少于 6 位' });
+      const pwdError = validatePasswordStrength(password);
+      if (pwdError) {
+        return res.status(400).json({ error: pwdError });
       }
       const hashedPassword = await hashPassword(password);
       fields.push('password=?'); values.push(hashedPassword);

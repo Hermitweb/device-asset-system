@@ -162,7 +162,7 @@ cd frontend
 npm run build        # 产物输出到 frontend/dist/
 ```
 
-构建采用按需引入与手动分包（echarts/xlsx 独立 chunk），首屏体积已优化（约 276KB）。将 `dist/` 目录部署到服务器（下文以 `/var/www/device-asset/dist` 为例）。
+构建采用按需引入与手动分包（echarts/exceljs 独立 chunk，均为懒加载路由专用），首屏体积已优化（约 276KB）。将 `dist/` 目录部署到服务器（下文以 `/var/www/device-asset/dist` 为例）。
 
 ### 6.2 PM2 托管后端
 
@@ -222,8 +222,8 @@ server {
     ssl_certificate_key /etc/nginx/ssl/assets.example.com.key;
     ssl_protocols       TLSv1.2 TLSv1.3;
 
-    # 请求体上限：与后端 express.json({ limit: '10mb' }) 及上传需求对齐
-    client_max_body_size 10m;
+    # 请求体上限：与后端 express.json({ limit: '2mb' }) 对齐（覆盖单次 5000 行 Excel 导入 JSON 载荷）
+    client_max_body_size 2m;
 
     # Gzip 压缩
     gzip on;
@@ -438,7 +438,7 @@ curl -X GET http://127.0.0.1:3000/api/metrics \
 - [ ] **修改默认口令**：首次以 `admin/admin123` 登录后按系统强制要求修改（`force_pwd_change` 机制）；
 - [ ] **设置 `JWT_SECRET`**：≥32 字节强随机值；生产缺失会导致启动失败（fail-fast）；
 - [ ] **设置 `NODE_ENV=production`**：关闭错误堆栈泄露、启用 Secure Cookie；
-- [ ] **启用 HTTPS**：生产 Cookie 带 `Secure` 标志，纯 HTTP 无法维持登录（见 6.3）；
+- [ ] **启用 HTTPS**：生产 Cookie 带 `Secure` 标志，纯 HTTP 无法维持登录（见 6.3）；启用后建议在 `backend/src/index.js` 的 helmet CSP 中恢复 `upgrade-insecure-requests` 指令（开发/内网 HTTP 场景下已移除，避免局域网 IP 访问时子资源被强制升级 https）；
 - [ ] **配置 `CORS_ORIGINS`**：显式设置为站点域名，避免回退内置白名单；
 - [ ] **防火墙**：仅开放 80/443；3000 端口只允许 Nginx 所在本机访问；
 - [ ] **限流确认**：全局 `/api` 限流默认 300 次/分钟（`API_RATE_LIMIT`），登录接口固定 20 次/15 分钟，按业务量评估调整；

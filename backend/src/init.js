@@ -65,7 +65,6 @@ export function getSchemaSQL(type = 'sqlite') {
         book_quantity INTEGER DEFAULT 1,
         actual_quantity INTEGER DEFAULT 1,
         remark TEXT,
-        remark TEXT,
         photo TEXT,
         deleted_at TEXT,
         original_value REAL DEFAULT 0,
@@ -162,7 +161,14 @@ export function getSchemaSQL(type = 'sqlite') {
       `CREATE TABLE IF NOT EXISTS token_blacklist (
         jti TEXT PRIMARY KEY,
         exp INTEGER
-      )`
+      )`,
+      // 常用筛选/分组索引（随 initSchema 幂等创建；initSchema 的表完整性校验不受影响）
+      `CREATE INDEX IF NOT EXISTS idx_assets_category ON assets(category_id)`,
+      `CREATE INDEX IF NOT EXISTS idx_assets_department ON assets(department_id)`,
+      `CREATE INDEX IF NOT EXISTS idx_assets_status ON assets(status)`,
+      `CREATE INDEX IF NOT EXISTS idx_assets_deleted ON assets(deleted_at)`,
+      `CREATE INDEX IF NOT EXISTS idx_logs_created ON operation_logs(created_at)`,
+      `CREATE INDEX IF NOT EXISTS idx_logs_action ON operation_logs(action)`
     ];
   }
 
@@ -376,7 +382,6 @@ export function getSchemaSQL(type = 'sqlite') {
         book_quantity INT DEFAULT 1,
         actual_quantity INT DEFAULT 1,
         remark NVARCHAR(MAX),
-        remark NVARCHAR(MAX),
         photo NVARCHAR(500),
         deleted_at VARCHAR(30) NULL,
         original_value FLOAT DEFAULT 0,
@@ -475,6 +480,21 @@ export function initSchema(db, opts = {}) {
       db.exec(sql);
     } catch (e) {
       console.warn('Schema init warning:', e.message);
+    }
+  }
+
+  // 快速失败校验：历史上建表失败被上面的 catch 静默跳过，曾导致核心表缺失（如 assets）、依赖它的接口全部 500。
+  // 初始化完成后必须核对关键表齐全，缺失即中止启动。
+  if (dbType === 'sqlite') {
+    const expectedTables = ['users', 'departments', 'categories', 'suppliers', 'locations', 'assets',
+      'asset_transfers', 'asset_repairs', 'asset_scraps', 'inventory_tasks', 'inventory_items',
+      'operation_logs', 'system_configs', 'notifications', 'asset_tags', 'token_blacklist'];
+    const existingTables = new Set(
+      db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map((r) => r.name)
+    );
+    const missingTables = expectedTables.filter((t) => !existingTables.has(t));
+    if (missingTables.length > 0) {
+      throw new Error('Schema init incomplete, missing tables: ' + missingTables.join(', '));
     }
   }
 

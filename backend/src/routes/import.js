@@ -1,7 +1,8 @@
 import { Router } from 'express';
 import db from '../db.js';
 import { auth, requirePermission } from './auth.js';
-import * as XLSX from 'xlsx';
+import { ah } from '../asyncHandler.js';
+import ExcelJS from 'exceljs';
 
 const router = Router();
 
@@ -177,13 +178,13 @@ router.post('/import', auth, requirePermission('assets:import'), (req, res) => {
   }
 });
 
-router.get('/template', auth, (req, res) => {
+router.get('/template', auth, ah(async (req, res) => {
   const headers = [
     '资产编码', '卡片编码', '资产名称', '规格型号', '资产类别',
     '使用部门', '供应商', '开始使用日期', '入账日期', '资产状态',
     '计量单位', '账存数', '盘点数', '备注', '地点', '原值', '净值'
   ];
-  const sample = [{
+  const sample = {
     '资产编码': '1001',
     '卡片编码': 'ZCLB001',
     '资产名称': '示例资产',
@@ -201,15 +202,16 @@ router.get('/template', auth, (req, res) => {
     '地点': '1楼展厅',
     '原值': 1000,
     '净值': 900
-  }];
-  const ws = XLSX.utils.json_to_sheet(sample, { header: headers });
-  const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, ws, '资产模板');
-  const buffer = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' });
+  };
+  const wb = new ExcelJS.Workbook();
+  const ws = wb.addWorksheet('资产模板');
+  ws.columns = headers.map((h) => ({ header: h, key: h, width: 16 }));
+  ws.addRow(sample);
+  const buffer = Buffer.from(await wb.xlsx.writeBuffer());
   res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
   res.setHeader('Content-Disposition', 'attachment; filename="asset_import_template.xlsx"');
   res.send(buffer);
-});
+}));
 
 const AVAILABLE_FIELDS = [
   { key: 'asset_code', label: '资产编码', width: 12 },
@@ -235,7 +237,7 @@ router.get('/fields', auth, (req, res) => {
   res.json(AVAILABLE_FIELDS);
 });
 
-router.get('/export', auth, requirePermission('assets:export'), (req, res) => {
+router.get('/export', auth, requirePermission('assets:export'), ah(async (req, res) => {
   const { keyword, category_id, department_id, status, fields } = req.query;
   const conditions = [];
   const params = [];
@@ -304,45 +306,24 @@ router.get('/export', auth, requirePermission('assets:export'), (req, res) => {
     return row;
   });
 
-  const ws = XLSX.utils.json_to_sheet(rowData);
+  // ExcelJS：首行合并标题 + 表头行 + 数据行；保留公式注入防护（rowData 中已加前缀）
+  const wb = new ExcelJS.Workbook();
+  const ws = wb.addWorksheet('资产清单');
+  ws.addRow(['资产清单']);
+  ws.mergeCells(1, 1, 1, activeFields.length);
+  ws.addRow(activeFields.map((f) => f.label));
+  for (const r of rowData) {
+    ws.addRow(activeFields.map((f) => r[f.label] ?? ''));
+  }
+  activeFields.forEach((f, i) => { ws.getColumn(i + 1).width = f.width; });
 
-  const colWidths = activeFields.map(f => ({ wch: f.width }));
-  ws['!cols'] = colWidths;
-
-  const range = XLSX.utils.decode_range(ws['!ref'] || 'A1');
-  ws['!merges'] = [
-    { s: { r: 0, c: 0 }, e: { r: 0, c: activeFields.length - 1 } }
-  ];
-
-  const titleRow = ['资产清单'];
-  const headers = activeFields.map(f => f.label);
-  const aoa = [
-    [
-      { v: '资产清单', t: 's', r: true },
-      ...Array(activeFields.length - 1).fill({ v: '', t: 's' })
-    ],
-    headers,
-    ...rowData.map(r => headers.map(h => r[h] ?? ''))
-  ];
-
-  const ws2 = XLSX.utils.aoa_to_sheet(aoa);
-  ws2['!cols'] = colWidths;
-
-  const merges = [
-    { s: { r: 0, c: 0 }, e: { r: 0, c: activeFields.length - 1 } }
-  ];
-  ws2['!merges'] = merges;
-
-  const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, ws2, '资产清单');
-
-  const buffer = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' });
+  const buffer = Buffer.from(await wb.xlsx.writeBuffer());
 
   const now = new Date();
   const dateStr = now.getFullYear() + String(now.getMonth() + 1).padStart(2, '0') + String(now.getDate()).padStart(2, '0');
   res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
   res.setHeader('Content-Disposition', `attachment; filename="assets_export_${dateStr}.xlsx"`);
   res.send(buffer);
-});
+}));
 
 export default router;

@@ -140,20 +140,22 @@ const statusColorMap = { in_use: '#67C23A', idle: '#909399', repair: '#E6A23C', 
 const totalCategories = computed(() => (summary.value.byCategory || []).length);
 
 const initCharts = () => {
+  // 幂等初始化：刷新按钮会重复调用 fetchData，必须复用已有实例，
+  // 否则每次点击都在同一 DOM 上叠加 echarts 实例（警告 + 泄漏）
   if (statusChartRef.value) {
-    statusChart = echarts.init(statusChartRef.value);
+    statusChart = echarts.getInstanceByDom(statusChartRef.value) || echarts.init(statusChartRef.value);
   }
   if (categoryChartRef.value) {
-    categoryChart = echarts.init(categoryChartRef.value);
+    categoryChart = echarts.getInstanceByDom(categoryChartRef.value) || echarts.init(categoryChartRef.value);
   }
   if (trendChartRef.value) {
-    trendChart = echarts.init(trendChartRef.value);
+    trendChart = echarts.getInstanceByDom(trendChartRef.value) || echarts.init(trendChartRef.value);
   }
   if (deptChartRef.value) {
-    deptChart = echarts.init(deptChartRef.value);
+    deptChart = echarts.getInstanceByDom(deptChartRef.value) || echarts.init(deptChartRef.value);
   }
   if (valueChartRef.value) {
-    valueChart = echarts.init(valueChartRef.value);
+    valueChart = echarts.getInstanceByDom(valueChartRef.value) || echarts.init(valueChartRef.value);
   }
   window.addEventListener('resize', handleResize);
 };

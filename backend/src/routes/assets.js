@@ -135,8 +135,13 @@ router.post('/', auth, requirePermission('assets:create'), (req, res) => {
   }
   const finalCode = asset_code || nanoid(10).toUpperCase();
   if (asset_code) {
-    const exists = db.prepare('SELECT id FROM assets WHERE asset_code = ?').get(asset_code);
-    if (exists) return res.status(400).json({ error: '资产编码已存在' });
+    const exists = db.prepare('SELECT id, deleted_at FROM assets WHERE asset_code = ?').get(asset_code);
+    if (exists) {
+      if (!exists.deleted_at) return res.status(400).json({ error: '资产编码已存在' });
+      // 编码曾被软删除：物理清理旧行以释放唯一编码（操作日志仍保留历史记录）
+      db.prepare('DELETE FROM assets WHERE id = ?').run(exists.id);
+      logOperation(req.user.id, '回收编码', `asset:${exists.id}`, `软删除资产的原编码 ${asset_code} 被新资产复用，已清理旧记录`);
+    }
   }
   const info = db.prepare(`
     INSERT INTO assets (asset_code, card_code, name, specification, category_id, department_id,

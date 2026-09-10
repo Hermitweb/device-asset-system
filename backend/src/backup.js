@@ -30,7 +30,22 @@ export async function backupNow() {
   const size = fs.existsSync(target) ? fs.statSync(target).size : 0;
   console.log(`[backup] 已备份: ${target} (${(size / 1024).toFixed(1)} KB)`);
   pruneOld();
+  mirrorUploads();
   return target;
+}
+
+// 顺带镜像 uploads 附件目录（logo 等）到备份目录：恢复库文件时同步恢复附件
+// 说明：为"最新状态镜像"而非多版本，随每次备份刷新
+function mirrorUploads() {
+  try {
+    const uploadsDir = path.join(__dirname, '../uploads');
+    if (!fs.existsSync(uploadsDir)) return;
+    const targetUploads = path.join(BACKUP_DIR, 'uploads');
+    fs.rmSync(targetUploads, { recursive: true, force: true });
+    fs.cpSync(uploadsDir, targetUploads, { recursive: true });
+  } catch (e) {
+    console.warn('[backup] uploads 镜像失败:', e.message);
+  }
 }
 
 function pruneOld() {

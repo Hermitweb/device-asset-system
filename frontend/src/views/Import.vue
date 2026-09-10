@@ -148,7 +148,7 @@
 import { ref, computed } from 'vue';
 import { ElMessage } from 'element-plus';
 import { UploadFilled, Download, View } from '@element-plus/icons-vue';
-import * as XLSX from 'xlsx';
+import { parseSheetRows } from '../utils/excel';
 import api from '../api';
 
 const preview = ref([]);
@@ -209,14 +209,10 @@ const viewTemplateFields = () => {
   showFieldDialog.value = true;
 };
 
-const handleFileChange = (file) => {
+const handleFileChange = async (file) => {
   if (!file.raw) return;
-  const reader = new FileReader();
-  reader.onload = (e) => {
-    const data = new Uint8Array(e.target.result);
-    const wb = XLSX.read(data, { type: 'array' });
-    const ws = wb.Sheets[wb.SheetNames[0]];
-    const json = XLSX.utils.sheet_to_json(ws, { defval: '' });
+  try {
+    const json = await parseSheetRows(await file.raw.arrayBuffer());
     if (json.length === 0) {
       ElMessage.warning('文件为空');
       return;
@@ -224,8 +220,9 @@ const handleFileChange = (file) => {
     preview.value = json;
     columns.value = Object.keys(json[0]);
     ElMessage.success(`解析成功，共 ${json.length} 条数据，${validCount.value} 条有效，${invalidCount.value} 条格式错误`);
-  };
-  reader.readAsArrayBuffer(file.raw);
+  } catch (e) {
+    ElMessage.error('文件解析失败，请确认是有效的 xlsx/xls 文件');
+  }
 };
 
 const resetPreview = () => {

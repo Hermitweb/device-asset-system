@@ -6,6 +6,8 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { auth, hashPassword, verifyPassword } from './auth.js';
+import { validatePasswordStrength } from '../password.js';
+import { backupNow } from '../backup.js';
 import { initSchema } from '../init.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -49,7 +51,8 @@ router.post('/password', auth, ah(async (req, res) => {
   const d = getDb();
   const { old_password, new_password } = req.body;
   if (!old_password || !new_password) return res.status(400).json({ error: '请填写完整的密码信息' });
-  if (new_password.length < 6) return res.status(400).json({ error: '新密码长度不能少于 6 位' });
+  const pwdError = validatePasswordStrength(new_password);
+  if (pwdError) return res.status(400).json({ error: pwdError });
   const user = d.prepare('SELECT * FROM users WHERE id = ?').get(req.user.id);
   if (!user) return res.status(404).json({ error: '用户不存在' });
   const isValid = await verifyPassword(old_password, user.password);
@@ -64,7 +67,8 @@ router.post('/reset-password', auth, ah(async (req, res) => {
   const d = getDb();
   const { user_id, new_password } = req.body;
   if (!user_id || !new_password) return res.status(400).json({ error: '请填写完整信息' });
-  if (new_password.length < 6) return res.status(400).json({ error: '密码长度不能少于 6 位' });
+  const pwdError = validatePasswordStrength(new_password);
+  if (pwdError) return res.status(400).json({ error: pwdError });
   const hashedPassword = await hashPassword(new_password);
   d.prepare('UPDATE users SET password = ?, force_pwd_change = 0 WHERE id = ?').run(hashedPassword, user_id);
   res.json({ success: true });
@@ -193,6 +197,14 @@ router.post('/db-config/apply', auth, ah(async (req, res) => {
     return res.status(400).json({ error: `当前版本仅完整支持 SQLite 数据库，暂不支持切换到 ${cfg.type}` });
   }
   try {
+    // 切换/重设数据库前先做一次即时备份（当前仅 SQLite 可通过），保证可回退
+    if (getCurrentType() === 'sqlite') {
+      try {
+        await backupNow();
+      } catch (be) {
+        return res.status(500).json({ error: '切换前自动备份失败，已中止切换: ' + be.message });
+      }
+    }
     await applyConfig(cfg);
     const type = getCurrentType();
     const label = type === 'mysql' ? 'MySQL' : type === 'mssql' ? 'SQL Server' : 'SQLite';
@@ -226,10 +238,20 @@ router.post('/db-init-schema', auth, (req, res) => {
   }
 });
 
-router.post('/backup', auth, (req, res) => {
+router.post('/backup', auth, ah(async (req, res) => {
   if (req.user.role !== 'admin') return res.status(403).json({ error: '仅管理员可备份系统' });
-  res.json({ success: true, message: 'SQLite 数据库请直接备份文件；MySQL/SQL Server 请使用对应数据库工具备份' });
-});
+  const type = getCurrentType();
+  if (type !== 'sqlite') {
+    // 明确拒绝而非假成功：外部数据库请使用对应工具（MySQL: mysqldump / SQL Server: BACKUP DATABASE）
+    return res.status(400).json({ error: `当前数据库类型为 ${type}，本接口仅支持 SQLite 在线备份，请使用对应数据库工具执行备份` });
+  }
+  try {
+    const file = await backupNow();
+    res.json({ success: true, message: '备份完成', file: path.basename(file) });
+  } catch (e) {
+    res.status(500).json({ error: '备份失败: ' + e.message });
+  }
+}));
 
 router.post('/access-import', auth, ah(async (req, res) => {
   if (req.user.role !== 'admin') return res.status(403).json({ error: '仅管理员可导入 Access 数据' });

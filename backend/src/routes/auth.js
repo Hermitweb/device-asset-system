@@ -191,6 +191,26 @@ export function requirePermission(permission) {
   };
 }
 
+// 账号维度登录失败锁定（进程内）：同一用户名连续失败 5 次锁定 10 分钟，防止单账号定向爆破
+const LOGIN_LOCK_LIMIT = 5;
+const LOGIN_LOCK_MS = 10 * 60 * 1000;
+const loginFailMap = new Map();
+
+function isLoginLocked(username) {
+  const rec = loginFailMap.get(username);
+  return !!(rec && rec.lockUntil && Date.now() < rec.lockUntil);
+}
+
+function recordLoginFail(username) {
+  const rec = loginFailMap.get(username) || { count: 0, lockUntil: 0 };
+  rec.count += 1;
+  if (rec.count >= LOGIN_LOCK_LIMIT) {
+    rec.lockUntil = Date.now() + LOGIN_LOCK_MS;
+    rec.count = 0;
+  }
+  loginFailMap.set(username, rec);
+}
+
 router.post('/login', loginLimiter, ah(async (req, res) => {
   try {
     const { username, password } = req.body;
@@ -198,17 +218,26 @@ router.post('/login', loginLimiter, ah(async (req, res) => {
       return res.status(400).json({ error: '用户名和密码不能为空' });
     }
 
+    if (isLoginLocked(username)) {
+      logSecurity(SEC_EVENTS.LOGIN_FAIL, req, '账号锁定期间尝试登录: ' + username);
+      return res.status(429).json({ error: '失败次数过多，账号已临时锁定，请 10 分钟后重试' });
+    }
+
     const user = db.prepare('SELECT * FROM users WHERE username = ? AND deleted_at IS NULL').get(username);
     if (!user) {
+      recordLoginFail(username);
       logSecurity(SEC_EVENTS.LOGIN_FAIL, req, '用户不存在: ' + username);
       return res.status(401).json({ error: '用户名或密码错误' });
     }
 
     const isValid = await verifyPassword(password, user.password);
     if (!isValid) {
+      recordLoginFail(username);
       logSecurity(SEC_EVENTS.LOGIN_FAIL, req, '密码错误', user.id, username);
       return res.status(401).json({ error: '用户名或密码错误' });
     }
+
+    loginFailMap.delete(username);
 
     if (user.status === 'disabled') {
       logSecurity(SEC_EVENTS.LOGIN_FAIL, req, '禁用账号尝试登录', user.id, username);

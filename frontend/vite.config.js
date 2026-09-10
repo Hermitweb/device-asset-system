@@ -19,9 +19,16 @@ export default defineConfig({
   ],
   server: {
     port: 5173,
-    strictPort: false,
+    strictPort: true,
+    host: true,
     proxy: {
-      '/api': 'http://localhost:3000'
+      // changeOrigin 必须为 false（保留浏览器原始 Host）：
+      // 后端二维码用 req.get('host') 生成扫码落地链接 /asset/<code>，
+      // 若被改写为 localhost:3000，扫码会打到无此路由的后端导致 404
+      '/api': {
+        target: 'http://localhost:3000',
+        changeOrigin: false
+      }
     }
   },
   build: {
@@ -40,8 +47,8 @@ export default defineConfig({
           if (p.includes('node_modules/echarts') || p.includes('node_modules/zrender')) {
             return 'echarts';
           }
-          if (p.includes('node_modules/xlsx')) {
-            return 'xlsx';
+          if (p.includes('node_modules/exceljs') || p.includes('node_modules/archiver') || p.includes('node_modules/unzipper')) {
+            return 'exceljs';
           }
           if (
             p.includes('node_modules/vue/') ||

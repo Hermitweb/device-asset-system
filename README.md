@@ -14,10 +14,14 @@
 
 | 文档 | 说明 |
 |------|------|
+| [更新日志](CHANGELOG.md) | 版本变更记录（修复/安全/新增） |
 | [项目信息文档](docs/project-info.md) | 项目定位、功能模块总览、角色权限矩阵、技术架构 |
 | [部署文档](docs/deployment.md) | 环境要求、生产部署（PM2 / Nginx）、多数据库配置、备份恢复、安全检查清单 |
 | [用户使用手册](docs/user-guide.md) | 登录与各模块操作指引、角色能力对照、常见问题 |
+| [开发指南](docs/development.md) | 开发命令、目录结构、测试体系、回归审计脚本、已知坑 |
 | [架构审计报告](docs/architecture-audit-report.md) | 架构评审与加固记录 |
+| [完整安全审计报告](docs/project-audit-2026-09-09.md) | 深度安全扫描、依赖审计、发现与处置全记录 |
+| [多维度深度审查报告](docs/expert-review-2026-09-10.md) | 业务/架构/安全/性能/数据/运维十维审查、风险清单与整改排期 |
 
 ## 目录
 
@@ -87,7 +91,7 @@
 - **JSON Web Token (JWT)** — 身份认证
 - **bcryptjs** — 密码加密
 - **multer** — 文件上传
-- **xlsx** (SheetJS) — Excel 读写
+- **exceljs** — Excel 读写（含公式注入防护）
 
 ### 前端
 
@@ -534,7 +538,7 @@ UPDATE users SET password='admin123' WHERE username='admin';
 | element-plus | 2.x | MIT |
 | axios | 1.x | MIT |
 | echarts | 5.x | Apache-2.0 |
-| xlsx | 0.x | Apache-2.0 |
+| exceljs | 4.x | MIT |
 | @element-plus/icons-vue | 2.x | MIT |
 
 ### 使用限制

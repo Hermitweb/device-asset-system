@@ -1,6 +1,15 @@
+import express from 'express';
 import { Router } from 'express';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import db from '../db.js';
 import { auth } from './auth.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+// Swagger UI 自托管：同源静态资源满足 helmet CSP（script/style-src 'self'），
+// 不再依赖 jsdelivr CDN（此前被 CSP 全部拦截，页面无法渲染）
+const SWAGGER_DIST_DIR = path.join(__dirname, '../../node_modules/swagger-ui-dist');
+const LOCAL_PUBLIC_DIR = path.join(__dirname, '../../public');
 
 const router = Router();
 
@@ -133,6 +142,10 @@ router.get('/openapi.json', auth, (req, res) => {
   res.json(openApiSpec);
 });
 
+// 静态资源挂载在 auth 之后，与文档页面同等保护；public 目录在前以支持覆盖
+router.use('/swagger-ui', auth, express.static(LOCAL_PUBLIC_DIR));
+router.use('/swagger-ui', auth, express.static(SWAGGER_DIST_DIR));
+
 router.get('/swagger', auth, (req, res) => {
   const html = `<!DOCTYPE html>
 <html lang="zh-CN">
@@ -140,7 +153,8 @@ router.get('/swagger', auth, (req, res) => {
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>API 文档 - 设备资产管理系统</title>
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/swagger-ui-dist@5/swagger-ui.css" />
+  <link rel="icon" type="image/png" href="/api/docs/swagger-ui/favicon-32x32.png" />
+  <link rel="stylesheet" href="/api/docs/swagger-ui/swagger-ui.css" />
   <style>
     html { box-sizing: border-box; overflow-y: scroll; }
     *, *:before, *:after { box-sizing: inherit; }
@@ -152,25 +166,9 @@ router.get('/swagger', auth, (req, res) => {
 </head>
 <body>
   <div id="swagger-ui"></div>
-  <script src="https://cdn.jsdelivr.net/npm/swagger-ui-dist@5/swagger-ui-bundle.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/swagger-ui-dist@5/swagger-ui-standalone-preset.js"></script>
-  <script>
-    window.ui = SwaggerUIBundle({
-      url: '/api/docs/openapi.json',
-      dom_id: '#swagger-ui',
-      deepLinking: true,
-      presets: [SwaggerUIBundle.presets.apis, SwaggerUIStandalonePreset],
-      plugins: [SwaggerUIBundle.plugins.DownloadUrl],
-      layout: 'StandaloneLayout',
-      requestInterceptor: function(request) {
-        const token = localStorage.getItem('token') || (document.cookie.match(/token=([^;]+)/) || [])[1];
-        if (token) {
-          request.headers['Authorization'] = 'Bearer ' + token;
-        }
-        return request;
-      }
-    });
-  </script>
+  <script src="/api/docs/swagger-ui/swagger-ui-bundle.js"></script>
+  <script src="/api/docs/swagger-ui/swagger-ui-standalone-preset.js"></script>
+  <script src="/api/docs/swagger-ui/swagger-init.js"></script>
 </body>
 </html>`;
   res.send(html);

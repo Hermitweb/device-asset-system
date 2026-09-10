@@ -122,24 +122,46 @@ router.post('/assets/tag', auth, requirePermission('assets:batch'), (req, res) =
   }
 
   try {
+    // remark 为自由文本字段，可能不是 JSON；解析失败时保留原文到 text 字段
+    const readTags = (remark) => {
+      if (!remark) return { tags: [] };
+      try {
+        const parsed = JSON.parse(remark);
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          return { ...parsed, tags: Array.isArray(parsed.tags) ? parsed.tags : [] };
+        }
+      } catch {}
+      return { tags: [], text: remark };
+    };
+    const writeTags = (assetId, tags) =>
+      d.prepare('UPDATE assets SET remark = ? WHERE id = ?').run(JSON.stringify(tags), assetId);
+
     if (action === 'add') {
       for (const assetId of ids) {
         const existing = d.prepare('SELECT remark FROM assets WHERE id = ?').get(assetId);
-        const tags = existing?.remark ? JSON.parse(existing.remark) : [];
-        if (!tags.tags) tags.tags = [];
+        const tags = readTags(existing?.remark);
         if (!tags.tags.includes(tag_name)) {
           tags.tags.push(tag_name);
-          d.prepare('UPDATE assets SET remark = ? WHERE id = ?').run(JSON.stringify(tags), assetId);
+          writeTags(assetId, tags);
         }
       }
     } else if (action === 'remove') {
       for (const assetId of ids) {
         const existing = d.prepare('SELECT remark FROM assets WHERE id = ?').get(assetId);
-        const tags = existing?.remark ? JSON.parse(existing.remark) : [];
-        if (tags.tags) {
+        const tags = readTags(existing?.remark);
+        if (tags.tags.length || tags.text !== undefined) {
           tags.tags = tags.tags.filter(t => t !== tag_name);
-          d.prepare('UPDATE assets SET remark = ? WHERE id = ?').run(JSON.stringify(tags), assetId);
+          writeTags(assetId, tags);
         }
+      }
+    } else if (action === 'set') {
+      // 前端 Assets.vue 批量打标签使用 set（tag_name 为逗号分隔的多标签）
+      const list = tag_name.split(',').map((t) => t.trim()).filter(Boolean);
+      for (const assetId of ids) {
+        const existing = d.prepare('SELECT remark FROM assets WHERE id = ?').get(assetId);
+        const tags = readTags(existing?.remark);
+        tags.tags = list;
+        writeTags(assetId, tags);
       }
     }
 

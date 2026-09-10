@@ -50,8 +50,10 @@ api.interceptors.response.use(
     const status = error.response?.status;
     const url = original.url || '';
 
-    // 刷新 / 登录 / 获取用户 / 登出 自身失败：直接清理会话，不再尝试刷新，避免死循环
-    const isAuthEndpoint = url.includes('/auth/refresh') || url.includes('/auth/me') || url.includes('/auth/login') || url.includes('/auth/logout');
+    // 刷新 / 登录 / 登出 自身失败：直接清理会话，不再尝试刷新，避免死循环。
+    // 注意 /auth/me 不在此列：access 令牌仅 15 分钟，页面刷新后首个 /auth/me
+    // 返回 401 时必须先尝试用 7 天刷新令牌静默续期，否则用户会在每次刷新页面后被踢回登录页。
+    const isAuthEndpoint = url.includes('/auth/refresh') || url.includes('/auth/login') || url.includes('/auth/logout');
     if (status === 401 && isAuthEndpoint) {
       await handleUnauthorized();
       const msg = error.response?.data?.error || '登录已失效，请重新登录';
@@ -59,7 +61,7 @@ api.interceptors.response.use(
       return Promise.reject(error);
     }
 
-    // 普通接口 401：尝试静默刷新一次并重试（仅一次）
+    // 其余接口（含 /auth/me）401：尝试静默刷新一次并重试（仅一次，_retry 防死循环）
     if (status === 401 && !original._retry) {
       original._retry = true;
       if (isRefreshing) {

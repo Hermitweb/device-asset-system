@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { auth } from './auth.js';
+import { auth, requireRole } from './auth.js';
 import { getCurrentDb } from '../dbManager.js';
 
 const router = Router();
@@ -97,9 +97,10 @@ router.put('/read-all', auth, (req, res) => {
   }
 });
 
-router.delete('/:id', auth, (req, res) => {
+// 通知为全局广播数据，删除影响所有用户：仅管理员可执行
+router.delete('/:id', auth, requireRole('admin'), (req, res) => {
   const d = getCurrentDb();
-  
+
   try {
     d.prepare('DELETE FROM notifications WHERE id = ?').run(req.params.id);
     res.json({ success: true });

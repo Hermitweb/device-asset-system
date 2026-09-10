@@ -22,8 +22,8 @@
         <el-table-column prop="created_at" label="申请时间" width="160" />
         <el-table-column label="操作" width="180" fixed="right">
           <template #default="{ row }">
-            <el-button v-if="row.status === 'pending'" size="small" type="warning" link @click="handleHandle(row)">处理</el-button>
-            <el-button v-if="row.status === 'processing'" size="small" type="success" link @click="handleComplete(row)">完成</el-button>
+            <el-button v-if="row.status === 'pending' && hasPerm('repairs:update')" size="small" type="warning" link @click="handleHandle(row)">处理</el-button>
+            <el-button v-if="row.status === 'processing' && hasPerm('repairs:update')" size="small" type="success" link @click="handleComplete(row)">完成</el-button>
           </template>
         </el-table-column>
       </el-table>
@@ -70,6 +70,10 @@
 import { ref, reactive, onMounted } from 'vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import api from '../api';
+import { useAuthStore } from '../stores/auth';
+
+const authStore = useAuthStore();
+const hasPerm = (p) => authStore.hasPermission(p);
 
 const list = ref([]);
 const loading = ref(false);

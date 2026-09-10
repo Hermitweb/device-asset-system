@@ -61,7 +61,7 @@ import { ref, reactive, onMounted } from 'vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { Download, Delete } from '@element-plus/icons-vue';
 import api from '../api';
-import * as XLSX from 'xlsx';
+import { downloadRowsAsExcel } from '../utils/excel';
 
 const list = ref([]);
 const total = ref(0);
@@ -142,10 +142,7 @@ const exportData = async () => {
       详情: l.detail || '',
       操作时间: l.created_at || ''
     }));
-    const ws = XLSX.utils.json_to_sheet(rows);
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, '操作日志');
-    XLSX.writeFile(wb, `操作日志_${new Date().toISOString().slice(0, 10)}.xlsx`);
+    await downloadRowsAsExcel(rows, '操作日志', `操作日志_${new Date().toISOString().slice(0, 10)}.xlsx`);
     ElMessage.success('导出成功');
   } catch (e) {
     ElMessage.error('导出失败');

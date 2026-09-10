@@ -24,7 +24,7 @@
             <el-icon><Download /></el-icon> 导出差异报告
           </el-button>
           <el-button
-            v-if="currentTask.status === 'pending'"
+            v-if="currentTask.status === 'pending' && hasPerm('inventory:complete')"
             type="success"
             @click="completeTask"
           >
@@ -66,6 +66,7 @@
               :min="0"
               size="small"
               controls-position="right"
+              :disabled="!hasPerm('inventory:execute')"
               @change="saveItem(row)"
             />
           </template>
@@ -191,8 +192,12 @@
 <script setup>
 import { ref, reactive, computed, onMounted, watch } from 'vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
-import * as XLSX from 'xlsx';
+import { downloadRowsAsExcel } from '../utils/excel';
 import api from '../api';
+import { useAuthStore } from '../stores/auth';
+
+const authStore = useAuthStore();
+const hasPerm = (p) => authStore.hasPermission(p);
 
 const tasks = ref([]);
 const loading = ref(false);
@@ -379,15 +384,8 @@ const exportDiffReport = async (task) => {
     '盘点时间': item.operated_at || '',
     '操作人': item.operator || ''
   }));
-  const ws = XLSX.utils.json_to_sheet(data);
-  ws['!cols'] = [
-    { wch: 6 }, { wch: 14 }, { wch: 22 }, { wch: 12 }, { wch: 16 },
-    { wch: 10 }, { wch: 10 }, { wch: 8 }, { wch: 10 }, { wch: 16 }, { wch: 10 }
-  ];
-  const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, ws, '差异报告');
   const now = new Date().toISOString().slice(0, 10);
-  XLSX.writeFile(wb, `盘点差异报告-${target.name}-${now}.xlsx`);
+  await downloadRowsAsExcel(data, '差异报告', `盘点差异报告-${target.name}-${now}.xlsx`);
   ElMessage.success('差异报告已导出');
 };
 

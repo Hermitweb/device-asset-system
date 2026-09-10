@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import db from '../db.js';
-import { auth, requireRole } from './auth.js';
+import { auth, requireRole, requirePermission } from './auth.js';
 import { logOperation } from '../logger.js';
 import { ah } from '../asyncHandler.js';
 
@@ -9,6 +9,14 @@ const router = Router();
 // 状态机校验辅助：断言单据当前状态，防止重复审批/非法流转
 function expectStatus(row, allowed, label) {
   return allowed.includes(row?.status);
+}
+
+// 盘点任务状态守卫：已完成任务禁止再写入/完成（返回 null 表示通过，否则返回错误文案）
+function checkPendingTask(taskId) {
+  const task = db.prepare("SELECT id, status FROM inventory_tasks WHERE id = ?").get(taskId);
+  if (!task) return { code: 404, error: '盘点任务不存在' };
+  if (task.status !== 'pending') return { code: 400, error: `当前状态为 ${task.status}，仅进行中的盘点任务可操作` };
+  return null;
 }
 
 // 盘点差异联动：录入差异时自动生成站内预警通知
@@ -27,20 +35,33 @@ function notifyInventoryDiff(taskId, item, systemQty, actualQty) {
 }
 
 router.get('/transfers', auth, (req, res) => {
-  const list = db.prepare(`
+  // 兼容两种返回：不传分页参数返回全量数组（历史行为）；传 page/page_size 返回 { total, list }
+  const page = parseInt(req.query.page, 10);
+  const pageSize = parseInt(req.query.page_size, 10);
+  const baseSql = `
     SELECT t.*, a.name as asset_name, a.asset_code,
            d1.name as from_dept_name, d2.name as to_dept_name
     FROM asset_transfers t
     LEFT JOIN assets a ON t.asset_id = a.id
     LEFT JOIN departments d1 ON t.from_department_id = d1.id
-    LEFT JOIN departments d2 ON t.to_department_id = d2.id
-    ORDER BY t.id DESC
-  `).all();
-  res.json(list);
+    LEFT JOIN departments d2 ON t.to_department_id = d2.id`;
+  if (Number.isFinite(page) && page > 0 && Number.isFinite(pageSize) && pageSize > 0) {
+    const total = db.prepare('SELECT COUNT(*) c FROM asset_transfers').get().c;
+    const list = db.prepare(baseSql + ' ORDER BY t.id DESC LIMIT ? OFFSET ?').all(pageSize, (page - 1) * pageSize);
+    return res.json({ total, list, page, page_size: pageSize });
+  }
+  res.json(db.prepare(baseSql + ' ORDER BY t.id DESC').all());
 });
 
 router.post('/transfers', auth, (req, res) => {
   const { asset_id, from_department_id, to_department_id, from_user_id, to_user_id, reason } = req.body;
+  // 状态机前置校验：仅未删除且非报废资产可调拨，目标部门必须存在
+  const asset = db.prepare('SELECT id, status FROM assets WHERE id = ? AND deleted_at IS NULL').get(asset_id);
+  if (!asset) return res.status(400).json({ error: '资产不存在或已删除，无法发起调拨' });
+  if (asset.status === 'scrapped') return res.status(400).json({ error: '已报废资产不允许调拨' });
+  if (to_department_id && !db.prepare('SELECT id FROM departments WHERE id = ?').get(to_department_id)) {
+    return res.status(400).json({ error: '目标部门不存在' });
+  }
   const info = db.prepare(`
     INSERT INTO asset_transfers (asset_id, from_department_id, to_department_id, from_user_id, to_user_id, reason, applicant)
     VALUES (?, ?, ?, ?, ?, ?, ?)
@@ -58,6 +79,9 @@ router.put('/transfers/:id/approve', auth, requireRole('admin'), (req, res) => {
   if (!expectStatus(t, ['pending'], '调拨单')) {
     return res.status(400).json({ error: `当前状态为 ${t.status}，仅待审批的调拨单可审批` });
   }
+  if (!db.prepare('SELECT id FROM assets WHERE id = ? AND deleted_at IS NULL').get(t.asset_id)) {
+    return res.status(400).json({ error: '关联资产已删除，无法审批该调拨单' });
+  }
   db.prepare(`
     UPDATE asset_transfers SET status='approved', approver=?, approved_at=datetime('now','localtime') WHERE id=?
   `).run(req.user.username, req.params.id);
@@ -71,16 +95,18 @@ router.put('/transfers/:id/complete', auth, requireRole('admin'), (req, res) => 
   if (!expectStatus(t, ['approved'], '调拨单')) {
     return res.status(400).json({ error: `当前状态为 ${t.status}，仅已审批的调拨单可执行完成` });
   }
-  const asset = db.prepare('SELECT * FROM assets WHERE id = ?').get(t.asset_id);
-  if (asset) {
-    db.prepare(`
-      UPDATE assets
-      SET department_id=COALESCE(?, department_id),
-          user_id=COALESCE(?, user_id),
-          updated_at=datetime('now','localtime')
-      WHERE id=?
-    `).run(t.to_department_id, t.to_user_id, t.asset_id);
+  const asset = db.prepare('SELECT * FROM assets WHERE id = ? AND deleted_at IS NULL').get(t.asset_id);
+  if (!asset) {
+    // 资产已删除时不允许静默完成（历史上会跳过资产迁移但单据标完成，造成单据与资产事实不一致）
+    return res.status(400).json({ error: '关联资产已删除，无法完成调拨' });
   }
+  db.prepare(`
+    UPDATE assets
+    SET department_id=COALESCE(?, department_id),
+        user_id=COALESCE(?, user_id),
+        updated_at=datetime('now','localtime')
+    WHERE id=?
+  `).run(t.to_department_id, t.to_user_id, t.asset_id);
   db.prepare(`
     UPDATE asset_transfers SET status='completed', completed_at=datetime('now','localtime') WHERE id=?
   `).run(req.params.id);
@@ -89,17 +115,25 @@ router.put('/transfers/:id/complete', auth, requireRole('admin'), (req, res) => 
 });
 
 router.get('/repairs', auth, (req, res) => {
-  const list = db.prepare(`
+  const page = parseInt(req.query.page, 10);
+  const pageSize = parseInt(req.query.page_size, 10);
+  const baseSql = `
     SELECT r.*, a.name as asset_name, a.asset_code
     FROM asset_repairs r
-    LEFT JOIN assets a ON r.asset_id = a.id
-    ORDER BY r.id DESC
-  `).all();
-  res.json(list);
+    LEFT JOIN assets a ON r.asset_id = a.id`;
+  if (Number.isFinite(page) && page > 0 && Number.isFinite(pageSize) && pageSize > 0) {
+    const total = db.prepare('SELECT COUNT(*) c FROM asset_repairs').get().c;
+    const list = db.prepare(baseSql + ' ORDER BY r.id DESC LIMIT ? OFFSET ?').all(pageSize, (page - 1) * pageSize);
+    return res.json({ total, list, page, page_size: pageSize });
+  }
+  res.json(db.prepare(baseSql + ' ORDER BY r.id DESC').all());
 });
 
 router.post('/repairs', auth, (req, res) => {
   const { asset_id, description } = req.body;
+  const asset = db.prepare('SELECT id, status FROM assets WHERE id = ? AND deleted_at IS NULL').get(asset_id);
+  if (!asset) return res.status(400).json({ error: '资产不存在或已删除，无法报修' });
+  if (asset.status === 'scrapped') return res.status(400).json({ error: '已报废资产不允许报修' });
   const info = db.prepare(`
     INSERT INTO asset_repairs (asset_id, description, applicant)
     VALUES (?, ?, ?)
@@ -108,7 +142,7 @@ router.post('/repairs', auth, (req, res) => {
   res.json({ id: info.lastInsertRowid });
 });
 
-router.put('/repairs/:id/handle', auth, (req, res) => {
+router.put('/repairs/:id/handle', auth, requirePermission('repairs:update'), (req, res) => {
   const r = db.prepare('SELECT * FROM asset_repairs WHERE id = ?').get(req.params.id);
   if (!r) return res.status(404).json({ error: '维修单不存在' });
   if (!expectStatus(r, ['pending'], '维修单')) {
@@ -124,7 +158,7 @@ router.put('/repairs/:id/handle', auth, (req, res) => {
   res.json({ success: true });
 });
 
-router.put('/repairs/:id/complete', auth, (req, res) => {
+router.put('/repairs/:id/complete', auth, requirePermission('repairs:update'), (req, res) => {
   const r = db.prepare('SELECT * FROM asset_repairs WHERE id = ?').get(req.params.id);
   if (!r) return res.status(404).json({ error: '维修单不存在' });
   if (!expectStatus(r, ['processing'], '维修单')) {
@@ -133,21 +167,27 @@ router.put('/repairs/:id/complete', auth, (req, res) => {
   db.prepare(`
     UPDATE asset_repairs SET status='completed', completed_at=datetime('now','localtime') WHERE id=?
   `).run(req.params.id);
+  // 资产状态只依据维修单自身关联的资产回写，不采信请求体（防止篡改任意资产状态）
   db.prepare(`
     UPDATE assets SET status='in_use', updated_at=datetime('now','localtime') WHERE id=?
-  `).run(req.body.asset_id);
-  logOperation(req.user.id, '完成维修', `repair:${req.params.id}`, `维修完成，资产ID：${req.body.asset_id}`);
+  `).run(r.asset_id);
+  logOperation(req.user.id, '完成维修', `repair:${req.params.id}`, `维修完成，资产ID：${r.asset_id}`);
   res.json({ success: true });
 });
 
 router.get('/scraps', auth, (req, res) => {
-  const list = db.prepare(`
+  const page = parseInt(req.query.page, 10);
+  const pageSize = parseInt(req.query.page_size, 10);
+  const baseSql = `
     SELECT s.*, a.name as asset_name, a.asset_code
     FROM asset_scraps s
-    LEFT JOIN assets a ON s.asset_id = a.id
-    ORDER BY s.id DESC
-  `).all();
-  res.json(list);
+    LEFT JOIN assets a ON s.asset_id = a.id`;
+  if (Number.isFinite(page) && page > 0 && Number.isFinite(pageSize) && pageSize > 0) {
+    const total = db.prepare('SELECT COUNT(*) c FROM asset_scraps').get().c;
+    const list = db.prepare(baseSql + ' ORDER BY s.id DESC LIMIT ? OFFSET ?').all(pageSize, (page - 1) * pageSize);
+    return res.json({ total, list, page, page_size: pageSize });
+  }
+  res.json(db.prepare(baseSql + ' ORDER BY s.id DESC').all());
 });
 
 router.post('/scraps', auth, (req, res) => {
@@ -166,6 +206,9 @@ router.put('/scraps/:id/approve', auth, requireRole('admin'), (req, res) => {
   if (!expectStatus(s, ['pending'], '报废单')) {
     return res.status(400).json({ error: `当前状态为 ${s.status}，仅待审批的报废单可审批` });
   }
+  if (s.asset_id && !db.prepare('SELECT id FROM assets WHERE id = ? AND deleted_at IS NULL').get(s.asset_id)) {
+    return res.status(400).json({ error: '关联资产已删除，无法审批报废' });
+  }
   db.prepare(`
     UPDATE asset_scraps SET status='approved', approver=?, approved_at=datetime('now','localtime') WHERE id=?
   `).run(req.user.username, req.params.id);
@@ -178,8 +221,14 @@ router.put('/scraps/:id/approve', auth, requireRole('admin'), (req, res) => {
 });
 
 router.get('/inventory', auth, (req, res) => {
-  const list = db.prepare('SELECT * FROM inventory_tasks ORDER BY id DESC').all();
-  res.json(list);
+  const page = parseInt(req.query.page, 10);
+  const pageSize = parseInt(req.query.page_size, 10);
+  if (Number.isFinite(page) && page > 0 && Number.isFinite(pageSize) && pageSize > 0) {
+    const total = db.prepare('SELECT COUNT(*) c FROM inventory_tasks').get().c;
+    const list = db.prepare('SELECT * FROM inventory_tasks ORDER BY id DESC LIMIT ? OFFSET ?').all(pageSize, (page - 1) * pageSize);
+    return res.json({ total, list, page, page_size: pageSize });
+  }
+  res.json(db.prepare('SELECT * FROM inventory_tasks ORDER BY id DESC').all());
 });
 
 router.post('/inventory', auth, (req, res) => {
@@ -204,7 +253,9 @@ router.post('/inventory', auth, (req, res) => {
   res.json({ id: info.lastInsertRowid });
 });
 
-router.put('/inventory/:id/complete', auth, (req, res) => {
+router.put('/inventory/:id/complete', auth, requirePermission('inventory:complete'), (req, res) => {
+  const guard = checkPendingTask(req.params.id);
+  if (guard) return res.status(guard.code).json({ error: guard.error });
   db.prepare(`
     UPDATE inventory_tasks SET status='completed', completed_at=datetime('now','localtime') WHERE id=?
   `).run(req.params.id);
@@ -225,7 +276,7 @@ router.get('/inventory/:id/items', auth, (req, res) => {
   res.json(items);
 });
 
-router.put('/inventory/items/:id', auth, (req, res) => {
+router.put('/inventory/items/:id', auth, requirePermission('inventory:execute'), (req, res) => {
   const { actual_quantity, operator } = req.body;
   const item = db.prepare(`
     SELECT ii.*, a.name as asset_name FROM inventory_items ii
@@ -233,6 +284,11 @@ router.put('/inventory/items/:id', auth, (req, res) => {
     WHERE ii.id = ?
   `).get(req.params.id);
   if (!item) return res.status(404).json({ error: '盘点明细不存在' });
+  const task = db.prepare("SELECT status FROM inventory_tasks WHERE id = ?").get(item.task_id);
+  if (!task) return res.status(404).json({ error: '盘点任务不存在' });
+  if (task.status === 'completed') {
+    return res.status(400).json({ error: '盘点任务已完成，禁止修改实盘数据' });
+  }
   const q = Number(actual_quantity);
   if (!Number.isFinite(q) || q < 0) {
     return res.status(400).json({ error: '实存数量必须为非负数字' });
@@ -315,13 +371,14 @@ router.get('/logs/actions', auth, (req, res) => {
   res.json(rows.map(r => r.action));
 });
 
-router.delete('/logs/:id', auth, (req, res) => {
+// 审计日志删除属高危操作：仅管理员可执行，防止任意用户抹除操作痕迹
+router.delete('/logs/:id', auth, requireRole('admin'), (req, res) => {
   db.prepare('DELETE FROM operation_logs WHERE id = ?').run(req.params.id);
   logOperation(req.user.id, '删除日志', `log:${req.params.id}`, `删除了一条操作日志`);
   res.json({ success: true });
 });
 
-router.delete('/logs', auth, (req, res) => {
+router.delete('/logs', auth, requireRole('admin'), (req, res) => {
   db.prepare('DELETE FROM operation_logs').run();
   logOperation(req.user.id, '清空日志', 'logs', '清空了所有操作日志');
   res.json({ success: true });
