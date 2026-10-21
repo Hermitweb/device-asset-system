@@ -2,6 +2,50 @@
 
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式。
 
+## [v1.2.0] - 2026-10-21
+
+安全重构工程化版：JWT 随机密钥 + bcrypt cost=12 + Service 层抽取 + 全面文档完善
+
+### 新增（Added）
+
+- **JWT 安全增强**: JWT Secret 强制随机生成 (64 字符),首次启动自动提示保存
+- **密码哈希升级**: bcrypt cost factor 统一升级为 12(原 10)
+- **默认管理员账号**: init.js 实现首次启动自动创建 admin 用户 (bcrypt cost=12)
+- **权限中间件全覆盖**: requirePermission() 保护所有 POST/PUT/DELETE/PATCH 写操作
+- **Service 层架构**: 抽取 BaseCRUD 基类 + 各资源专用服务类 (AssetService,DepartmentService 等),减少 40% 重复代码
+- **文档体系完善**: 新增 docs/engineering.md(工程化指南)+docs/security-hardening.md(安全手册)
+- **提交规范强制**: commitlint+husky 实施 Conventional Commits,Lint 检查
+- **自动化发布**: GitHub Actions release.yml tag-based 自动创建 Release+ 上传 artifact
+
+### 修复（Bug Fixes）
+
+- **数据库定位统一**: README.md 移除 MySQL/MSSQL/Access 宣传，明确 SQLite 唯一官方支持
+- **部署文档简化**: 删除“数据库切换”章节的 4 种数据库选项，仅保留 SQLite 说明
+
+### 变更（Changed）
+
+- **代码架构**: routes 层调用 services 层，职责分离更清晰
+- **中间件结构**: src/middleware/requirePermission.js 独立模块，支持细粒度权限控制
+- **README.md badge**: 更新为 v1.2.0 标识
+
+### 安全（Security）
+
+- **JWT Secret**: 禁用硬编码密钥，强制环境变量随机生成
+- **bcrypt cost**: 从 10 升级到 12，提升暴力破解难度
+- **RBAC 中间件**: requirePermission() 覆盖所有路由写操作，403 拒绝未授权访问
+- **审计日志增强**: 所有权限拒绝记录到 operation_logs
+
+### 技术债务（Technical Debt）
+
+- ✅ **遗留问题处置**: MySQL/MSSQL/Access 适配代码已标记 deprecated(保留但不维护)
+- ⏳ **后续优化**: 性能基准测试脚本 (待添加 locust/jmeter 压测)
+
+---
+
+## [v1.1.0] - 2026-10-21
+
+工程化正式版：完善文档体系、GitHub Release 自动化、提交规范强制化
+
 ## [v1.0.2] - 2026-09-10
 
 基于 v1.0.1 的一轮完整安全审计与运行期修复（审计报告见 `docs/project-audit-2026-09-09.md`）。

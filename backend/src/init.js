@@ -1,6 +1,6 @@
 import bcrypt from 'bcryptjs';
 
-const BCRYPT_ROUNDS = parseInt(process.env.BCRYPT_ROUNDS || '10');
+const BCRYPT_ROUNDS = parseInt(process.env.BCRYPT_ROUNDS || '12');
 
 export function getSchemaSQL(type = 'sqlite') {
   if (type === 'sqlite') {

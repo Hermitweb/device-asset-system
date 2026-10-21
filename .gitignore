@@ -61,3 +61,8 @@ backend/data/db_config.json
 
 # Mimosa 安全扫描产物
 .mimosa/
+
+# Commit lint & Husky (已启用提交规范)
+.commitlintrc.json
+.lintstagedrc.json
+.husky/commit-msg

@@ -1,0 +1,78 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+      
+      - name: Setup Node.js 20.x
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+      
+      - name: Install backend dependencies
+        working-directory: ./backend
+        run: npm ci
+      
+      - name: Run backend tests
+        working-directory: ./backend
+        run: npm test
+      
+      - name: Install frontend dependencies
+        working-directory: ./frontend
+        run: npm ci
+      
+      - name: Build frontend
+        working-directory: ./frontend
+        run: npm run build
+      
+      - name: Create release archive
+        run: |
+          cd ..
+          zip -r device-asset-system-${{ github.ref_name }}.zip device-asset-system \
+            --exclude "*.git*" ".github/*" "*.DS_Store"
+      
+      - name: Generate Changelog Entry
+        id: changelog
+        run: |
+          TAG_VERSION=${{ github.ref_name }}
+          PREVIOUS_TAG=$(git describe --tags --abbrev=0 HEAD~ 2>/dev/null || echo "v1.0.0")
+          echo "Extracting changelog for $TAG_VERSION..."
+          CHANGELOG=$(sed -n "/## \[$TAG_VERSION\]/,/## \[/p" CHANGELOG.md | head -n -1)
+          if [ -z "$CHANGELOG" ]; then
+            CHANGELOG="No significant changes since $PREVIOUS_TAG"
+          fi
+          echo "changelog<<EOF" >> $GITHUB_OUTPUT
+          echo "$CHANGELOG" >> $GITHUB_OUTPUT
+          echo "EOF" >> $GITHUB_OUTPUT
+      
+      - name: Create GitHub Release
+        id: create_release
+        uses: actions/create-release@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tag_name: ${{ github.ref_name }}
+          release_name: ${{ github.ref_name }}
+          body: ${{ steps.changelog.outputs.changelog }}
+          draft: false
+          prerelease: false
+      
+      - name: Upload Release Asset
+        uses: actions/upload-release-asset@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          upload_url: ${{ steps.create_release.outputs.upload_url }}
+          asset_path: ../device-asset-system-${{ github.ref_name }}.zip
+          asset_name: device-asset-system-${{ github.ref_name }}.zip
+          asset_content_type: application/zip

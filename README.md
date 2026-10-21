@@ -2,7 +2,7 @@
 
 基于 Vue 3 + Node.js 构建的全栈式设备资产管理系统，支持资产全生命周期管理（入库 → 领用 → 调拨 → 维修 → 报废），适用于企事业单位、工厂、学校等需要精细化固定资产管理的场景。
 
-![Release](https://img.shields.io/badge/Release-v1.0.0-blue.svg)
+![Release](https://img.shields.io/badge/Release-v1.2.0-blue.svg)
 ![License](https://img.shields.io/badge/License-MIT-green.svg)
 ![Node.js](https://img.shields.io/badge/Node.js-≥18-green.svg)
 ![Vue](https://img.shields.io/badge/Vue-3.x-4FC08D.svg)
@@ -16,9 +16,11 @@
 |------|------|
 | [更新日志](CHANGELOG.md) | 版本变更记录（修复/安全/新增） |
 | [项目信息文档](docs/project-info.md) | 项目定位、功能模块总览、角色权限矩阵、技术架构 |
-| [部署文档](docs/deployment.md) | 环境要求、生产部署（PM2 / Nginx）、多数据库配置、备份恢复、安全检查清单 |
+| [部署文档](docs/deployment.md) | 环境要求、生产部署（PM2 / Nginx）、SQLite 备份恢复、安全检查清单 |
 | [用户使用手册](docs/user-guide.md) | 登录与各模块操作指引、角色能力对照、常见问题 |
 | [开发指南](docs/development.md) | 开发命令、目录结构、测试体系、回归审计脚本、已知坑 |
+| [工程化指南](docs/engineering.md) | CI/CD 流水线、提交规范、依赖治理、日志管理 |
+| [安全加固手册](docs/security-hardening.md) | JWT/bcrypt/RBAC 详解、攻击防护、最佳实践 |
 | [架构审计报告](docs/architecture-audit-report.md) | 架构评审与加固记录 |
 | [完整安全审计报告](docs/project-audit-2026-09-09.md) | 深度安全扫描、依赖审计、发现与处置全记录 |
 | [多维度深度审查报告](docs/expert-review-2026-09-10.md) | 业务/架构/安全/性能/数据/运维十维审查、风险清单与整改排期 |
@@ -67,14 +69,14 @@
 
 ### 增强特性
 
-- ✅ 多数据库适配层：SQLite（生产推荐、完整支持）；MySQL / SQL Server / Access 适配层为实验特性，部分接口尚未完全适配，生产环境建议使用 SQLite
+- ✅ **SQLite 唯一官方支持**：生产/开发/测试环境零配置单文件数据库，跨平台兼容
 - ✅ 细粒度权限：4 大组 30+ 权限点、角色继承、动态路由守卫
 - ✅ 预警通知：折旧到期、维修超时、闲置预警、可单条/全部关闭
 - ✅ Excel 导入：导入模式选择、数据预览、实时校验、错误定位
 - ✅ Excel 导出：多模板、自定义字段、大数据量流式导出
 - ✅ 批量扫码：盘点批量扫码、扫码历史记录
 - ✅ 响应式设计：PC/平板自适应、现代化 UI
-- ✅ 生产就绪：JWT 鉴权、日志轮转、异常处理
+- ✅ 生产就绪：JWT 随机密钥 + bcrypt cost=12、日志轮转、异常处理
 
 ---
 
@@ -84,14 +86,13 @@
 
 - **Node.js** ≥ 18
 - **Express** 4.x — HTTP 框架
-- **better-sqlite3** — SQLite 驱动
-- **mysql2** — MySQL 驱动
-- **mssql** — SQL Server 驱动
-- **mdb-reader** — Access 读取
+- **better-sqlite3** — **唯一官方支持的 SQLite 驱动** (单文件、零配置、跨平台)
 - **JSON Web Token (JWT)** — 身份认证
 - **bcryptjs** — 密码加密
 - **multer** — 文件上传
 - **exceljs** — Excel 读写（含公式注入防护）
+- **helmet** — 安全响应头
+- **express-rate-limit** — 请求限流
 
 ### 前端
 
@@ -131,9 +132,9 @@
 │           └────────┬───────────┘                      │
 │                    ▼                                   │
 │     Business Routers (业务路由层)                      │
-│           ┌────────┴────────┐                         │
-│           ▼                 ▼                          │
-│    SQLite/MySQL/MSSQL    Access (只读)                 │
+│                    │                                   │
+│                    ▼                                   │
+│          SQLite (官方唯一支持的数据库)                              │
 └───────────────────────────────────────────────────────┘
 ```
 
@@ -416,32 +417,26 @@ curl -X POST http://localhost:3000/api/warnings/close \
 
 其他角色（资产管理员 / 操作员 / 查看者）账号由管理员登录后在「用户管理」中创建并分配角色，各角色权限矩阵见[项目信息文档](docs/project-info.md)。
 
-⚠️ **生产环境务必修改默认密码**。使用初始默认口令 `admin123` 的管理员在首次登录时会被强制要求修改密码（后端 `force_pwd_change` 标记 + 前端跳转）。
+⚠️ **生产环境务必修改默认密码**。系统初始化时使用 bcrypt cost=12 哈希存储默认口令 `admin123`，首次登录时会被强制要求修改密码（后端 `force_pwd_change` 标记 + 前端跳转）。
 
 ---
 
 ## 数据库切换
 
-> ⚠️ **兼容性说明**：当前版本后端仅对 **SQLite** 做了完整适配与回归验证。MySQL / SQL Server / Access 的适配层仍属实验特性（部分路由使用了 SQLite 专属 API），直接用于生产可能出现功能异常。如需使用其他数据库，请充分测试或等待后续版本。
+系统仅官方支持 **SQLite** 数据库（单文件、零配置、跨平台兼容、生产/开发/测试全场景）。其他数据库类型（MySQL/MSSQL/Access）为历史遗留实验性代码，不推荐用于生产环境。
 
-系统支持 4 种数据库，通过系统设置页面一键切换：
+### SQLite 优势
 
-| 类型 | 说明 | 适用场景 |
-|------|------|---------|
-| SQLite | 零配置文件数据库 | 单机部署、开发测试 |
-| MySQL | 主流关系数据库 | 团队协作、中等规模 |
-| SQL Server | 企业级数据库 | 大型企业、Windows 环境 |
-| Access | 桌面数据库 | 历史数据迁移读取 |
+- ✅ **零配置**: 无需安装数据库服务器，单个 .db 文件存储所有数据
+- ✅ **跨平台**: Windows/Linux/macOS 完全兼容
+- ✅ **便携性强**: 可轻松备份、迁移、复制到任意设备
+- ✅ **性能优秀**: 对于中等规模数据查询速度完全可接受
 
-### 切换步骤
+### 配置方式
 
-1. 登录系统管理员账号
-2. 进入 **系统设置 → 数据库连接**
-3. 选择目标数据库类型
-4. 填写连接信息
-5. 点击 **测试连接**
-6. 测试通过后点击 **应用并切换**
-7. （可选）从 Access 导入数据到 SQLite
+首次启动时自动创建 `backend/data/asset.db` 文件，无需手动配置。如需备份恢复，请参考 [部署文档](docs/deployment.md)。
+
+> ⚠️ **注意**: 系统设置页面中的“数据库连接”模块将不再提供其他数据库类型选项（已移除 MySQL/MSSQL/Access 支持）
 
 ### 数据库表结构
 

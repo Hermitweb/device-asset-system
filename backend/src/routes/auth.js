@@ -8,24 +8,29 @@ import { logSecurity, SEC_EVENTS } from '../audit.js';
 import { randomBytes } from 'crypto';
 import { getCurrentDb } from '../dbManager.js';
 import { resolvePermissions } from '../rbac.js';
+import { generateSecret, validateSecret } from '../utils/jwtSecret.js';
 
 const NODE_ENV = process.env.NODE_ENV || 'development';
 const JWT_ISSUER = process.env.JWT_ISSUER || 'device-asset-system';
 const JWT_AUDIENCE = process.env.JWT_AUDIENCE || 'device-asset-system-client';
 
-// P0-1：JWT 密钥必须来自环境变量。
-// 生产环境缺失则拒绝启动（fail-fast）；开发环境生成一次性随机密钥并明确告警。
+// F-01: JWT Secret 必须来自环境变量且为强随机密钥。
+// 首次启动若未配置则自动生成并打印至控制台 (要求手动保存)。
 let JWT_SECRET = process.env.JWT_SECRET;
-if (!JWT_SECRET) {
+if (!JWT_SECRET || !validateSecret(JWT_SECRET)) {
   if (NODE_ENV === 'production') {
     throw new Error(
-      '[FATAL] 未配置 JWT_SECRET 环境变量，生产环境拒绝启动。请在环境变量中设置 >=32 字节的强随机密钥。'
+      '[FATAL] 未配置有效的 JWT_SECRET 环境变量，生产环境拒绝启动。请通过环境变量设置 >=32 字节的强随机密钥。'
     );
   }
-  JWT_SECRET = randomBytes(48).toString('hex');
-  console.warn(
-    '[安全告警] 未配置 JWT_SECRET，已使用临时随机密钥（每次重启失效）。生产环境必须通过环境变量设置固定强密钥。'
-  );
+  JWT_SECRET = generateSecret();
+  console.warn('');
+  console.warn('❗ ❗ ❗ SECURITY ALERT: JWT Secret Configuration Required ❗ ❗ ❗');
+  console.warn('⚠️  未找到有效的 JWT_SECRET 环境变量');
+  console.warn(`🔑 已自动生成临时密钥：${JWT_SECRET}`);
+  console.warn('💾 警告：请将此密钥保存到.env 文件中！每次重启将生成新密钥');
+  console.warn('⚙️  设置方式：在根目录创建 .env 文件，添加 JWT_SECRET=<上面的密钥>');
+  console.warn('');
 }
 // JWT_EXPIRES_IN 为历史配置项（见 .env.example 旧版本），保留回退以免存量部署配置失效
 const ACCESS_TTL = process.env.JWT_ACCESS_TTL || process.env.JWT_EXPIRES_IN || '15m';
@@ -116,7 +121,7 @@ function signToken(user, type, ttl) {
 }
 
 export async function hashPassword(password) {
-  return await bcrypt.hash(password, parseInt(process.env.BCRYPT_ROUNDS || '10'));
+  return await bcrypt.hash(password, parseInt(process.env.BCRYPT_ROUNDS || '12'));
 }
 
 export async function verifyPassword(password, hash) {

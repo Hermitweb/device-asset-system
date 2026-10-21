@@ -161,7 +161,7 @@ router.get('/config', auth, (req, res) => {
       database_type: config.type,
       cors_origins: process.env.CORS_ORIGINS || '*',
       api_rate_limit: process.env.API_RATE_LIMIT || '300',
-      bcrypt_rounds: process.env.BCRYPT_ROUNDS || '10'
+      bcrypt_rounds: process.env.BCRYPT_ROUNDS || '12'
     };
     
     res.json(envInfo);
