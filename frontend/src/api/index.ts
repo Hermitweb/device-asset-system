@@ -1,5 +1,10 @@
-import axios from 'axios';
+import axios, { AxiosError } from 'axios';
+import type { InternalAxiosRequestConfig, AxiosResponse } from 'axios';
 import { ElMessage } from 'element-plus';
+
+interface ApiErrorData {
+  error?: string;
+}
 
 /**
  * 全局 Axios 实例
@@ -25,7 +30,7 @@ let isRefreshing = false;
  * 处理令牌失效：清空会话并跳转登录页。
  * 使用动态 import 规避与 router / store 的循环依赖。
  */
-async function handleUnauthorized() {
+async function handleUnauthorized(): Promise<void> {
   try {
     const { useAuthStore } = await import('../stores/auth');
     useAuthStore().clearSession();
@@ -38,17 +43,21 @@ async function handleUnauthorized() {
   }
 }
 
-api.interceptors.request.use((config) => {
+interface AugmentedInternalAxiosRequestConfig extends InternalAxiosRequestConfig {
+  _retry?: boolean;
+}
+
+api.interceptors.request.use((config: AugmentedInternalAxiosRequestConfig) => {
   // 凭证通过 HttpOnly Cookie 自动携带，无需手动注入 Authorization 头
   return config;
 });
 
 api.interceptors.response.use(
-  (response) => response.data,
-  async (error) => {
-    const original = error.config || {};
+  (response: AxiosResponse) => response.data,
+  async (error: AxiosError) => {
+    const original = error.config as AugmentedInternalAxiosRequestConfig | undefined;
     const status = error.response?.status;
-    const url = original.url || '';
+    const url = (original?.url as string) || '';
 
     // 刷新 / 登录 / 登出 自身失败：直接清理会话，不再尝试刷新，避免死循环。
     // 注意 /auth/me 不在此列：access 令牌仅 15 分钟，页面刷新后首个 /auth/me
@@ -56,23 +65,24 @@ api.interceptors.response.use(
     const isAuthEndpoint = url.includes('/auth/refresh') || url.includes('/auth/login') || url.includes('/auth/logout');
     if (status === 401 && isAuthEndpoint) {
       await handleUnauthorized();
-      const msg = error.response?.data?.error || '登录已失效，请重新登录';
+      const msg = ((error.response?.data as ApiErrorData)?.error) || '登录已失效，请重新登录';
       ElMessage.error(msg);
       return Promise.reject(error);
     }
 
     // 其余接口（含 /auth/me）401：尝试静默刷新一次并重试（仅一次，_retry 防死循环）
-    if (status === 401 && !original._retry) {
+    if (status === 401 && !original?._retry) {
+      if (!original) return Promise.reject(error);
       original._retry = true;
       if (isRefreshing) {
         // 已有刷新在途，简单重试原请求（此时 Cookie 通常已刷新）
-        return api(original);
+        return api(original as any);
       }
       isRefreshing = true;
       try {
         await api.post('/auth/refresh');
         isRefreshing = false;
-        return api(original);
+        return api(original as any);
       } catch (refreshErr) {
         isRefreshing = false;
         await handleUnauthorized();
@@ -81,7 +91,7 @@ api.interceptors.response.use(
     }
 
     if (status !== 401) {
-      const msg = error.response?.data?.error || error.message || '请求失败';
+      const msg = (error.response?.data as { error?: string })?.error || error.message || '请求失败';
       ElMessage.error(msg);
     }
     return Promise.reject(error);

@@ -137,7 +137,7 @@
   </div>
 </template>
 
-<script setup>
+<script setup lang="ts"
 import { ref, watch, onMounted, onUnmounted } from 'vue';
 import api from '../api';
 

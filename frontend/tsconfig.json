@@ -9,7 +9,6 @@
     "target": "ES2021",
     "jsx": "preserve",
     "types": ["vite/client"],
-    "baseUrl": ".",
     "paths": {
       "@/*": ["./src/*"]
     }

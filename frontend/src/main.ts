@@ -1,8 +1,10 @@
 import { createApp } from 'vue';
 import { createPinia } from 'pinia';
+import type { Component } from 'vue';
 import App from './App.vue';
 import router from './router';
 import './style.css';
+import './styles/design-tokens.css'; // Import Design Tokens System
 
 // Element Plus 按需引入：
 // - 模板中的 <el-xxx /> 组件及其样式由 vite.config.js 中
@@ -20,7 +22,11 @@ import {
   Plus, Reading, Refresh, Setting, Sort, Tools, TopRight, Upload, User, View
 } from '@element-plus/icons-vue';
 
-const icons = {
+interface IconComponent {
+  [key: string]: Component<any, any, any>;
+}
+
+const icons: IconComponent = {
   ArrowDown, Cellphone, CopyDocument, DataAnalysis, Delete, Document,
   Download, Expand, Files, Finished, Fold, Goods, Lock, Monitor, Odometer,
   Plus, Reading, Refresh, Setting, Sort, Tools, TopRight, Upload, User, View

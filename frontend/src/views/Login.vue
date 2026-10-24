@@ -19,21 +19,22 @@
   </div>
 </template>
 
-<script setup>
+<script setup lang="ts">
 import { ref, reactive, onMounted } from 'vue';
 import { useRouter } from 'vue-router';
 import { ElMessage } from 'element-plus';
 import { User, Lock } from '@element-plus/icons-vue';
 import api from '../api';
 import { useAuthStore } from '../stores/auth';
+import type { SystemConfig } from '../types';
 
 const router = useRouter();
 const authStore = useAuthStore();
-const formRef = ref(null);
+const formRef = ref<ReturnType<typeof import('element-plus').elForm> | null>(null);
 const loading = ref(false);
 
-const defaultConfig = { system_name: '设备资产管理系统', system_logo: '' };
-const systemConfig = reactive({ ...defaultConfig });
+const defaultConfig: SystemConfig = { system_name: '设备资产管理系统', system_logo: '' };
+const systemConfig = reactive<SystemConfig>({ ...defaultConfig });
 
 const loadSystemConfig = async () => {
   try {

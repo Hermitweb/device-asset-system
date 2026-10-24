@@ -144,7 +144,7 @@
   </div>
 </template>
 
-<script setup>
+<script setup lang="ts"
 import { ref, computed } from 'vue';
 import { ElMessage } from 'element-plus';
 import { UploadFilled, Download, View } from '@element-plus/icons-vue';

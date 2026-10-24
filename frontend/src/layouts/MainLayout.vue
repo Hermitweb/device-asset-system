@@ -116,13 +116,14 @@
   </el-container>
 </template>
 
-<script setup>
+<script setup lang="ts">
 import { ref, computed, onMounted } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { ElMessageBox, ElMessage } from 'element-plus';
 import { User as UserIcon, Monitor, Odometer, Goods, Sort, Tools, Delete, Finished, Setting, DataAnalysis, Upload, Document, Fold, Expand, ArrowDown, View, Lock, Reading } from '@element-plus/icons-vue';
 import api from '../api';
 import { useAuthStore } from '../stores/auth';
+import type { SystemConfig } from '../types';
 
 const route = useRoute();
 const router = useRouter();
@@ -131,10 +132,10 @@ const isCollapse = ref(false);
 const activeMenu = computed(() => route.path);
 const user = computed(() => authStore.user);
 const isAdmin = computed(() => authStore.isAdmin);
-const hasPerm = (required) => authStore.hasPermission(required);
+const hasPerm = (required: string) => authStore.hasPermission(required);
 
-const defaultConfig = { system_name: '设备资产管理系统', system_logo: '' };
-const systemConfig = ref({ ...defaultConfig });
+const defaultConfig: SystemConfig = { system_name: '设备资产管理系统', system_logo: '' };
+const systemConfig = ref<SystemConfig>({ ...defaultConfig });
 
 const loadSystemConfig = async () => {
   try {
@@ -188,29 +189,29 @@ const handleMenuSelect = (index) => {
   height: 100vh;
 }
 .aside {
-  background-color: #001529;
-  transition: width 0.3s;
+  background-color: var(--primary-color-dark);
+  transition: width var(--transition-base);
   overflow: hidden;
   display: flex;
   flex-direction: column;
 }
 .logo {
-  height: 60px;
+  height: calc(var(--spacing-unit) * 7.5); /* 60px */
   flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 10px;
-  color: #fff;
-  font-size: 16px;
-  font-weight: 600;
+  gap: var(--spacing-xs);
+  color: var(--color-white);
+  font-size: var(--font-size-lg);
+  font-weight: var(--font-weight-semibold);
 }
 .logo-text {
   white-space: nowrap;
 }
 .logo-img {
-  height: 32px;
-  max-width: 120px;
+  height: calc(var(--spacing-unit) * 4); /* 32px */
+  max-width: calc(var(--spacing-unit) * 15); /* 120px */
   object-fit: contain;
 }
 .aside .el-menu {
@@ -221,31 +222,31 @@ const handleMenuSelect = (index) => {
   overflow-x: hidden;
 }
 .aside .el-menu::-webkit-scrollbar {
-  width: 6px;
+  width: 3px; /* Half of spacing-unit */
 }
 .aside .el-menu::-webkit-scrollbar-thumb {
   background: rgba(255, 255, 255, 0.2);
-  border-radius: 3px;
+  border-radius: var(--radius-xs);
 }
 .aside .el-menu::-webkit-scrollbar-track {
   background: transparent;
 }
 .aside .el-menu-item,
 .aside .el-sub-menu-title {
-  height: 50px;
-  line-height: 50px;
+  height: calc(var(--spacing-unit) * 6.25); /* 50px */
+  line-height: calc(var(--spacing-unit) * 6.25);
 }
 .header {
-  background: #fff;
-  border-bottom: 1px solid #e6e6e6;
+  background: var(--color-white);
+  border-bottom: 1px solid var(--border-color-light);
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 20px;
+  padding: var(--spacing-sm) var(--spacing-md);
 }
 .collapse-btn {
   cursor: pointer;
-  color: #606266;
+  color: var(--text-regular);
 }
 .header-right {
   display: flex;
@@ -254,21 +255,21 @@ const handleMenuSelect = (index) => {
 .user-info {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--spacing-sm);
   cursor: pointer;
-  color: #303133;
+  color: var(--text-primary);
 }
 .username {
-  font-size: 14px;
+  font-size: var(--font-size-base);
 }
 .main-content {
-  background: #f5f7fa;
-  padding: 20px;
+  background: var(--bg-color-page);
+  padding: var(--spacing-md);
   overflow-y: auto;
 }
 .fade-enter-active,
 .fade-leave-active {
-  transition: opacity 0.2s;
+  transition: var(--transition-fade);
 }
 .fade-enter-from,
 .fade-leave-to {

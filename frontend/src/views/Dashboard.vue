@@ -81,13 +81,22 @@
   </div>
 </template>
 
-<script setup>
+<script setup lang="ts">
 import { ref, onMounted } from 'vue';
 import api from '../api';
 import WarningBanner from '../components/WarningBanner.vue';
+import type { AssetSummary, AssetItem } from '../types';
 
-const summary = ref({});
-const recentAssets = ref([]);
+interface SummaryData {
+  totalAssets: number;
+  totalValue: number;
+  byStatus: Array<{ status: 'in_use' | 'idle' | 'repair' | 'scrapped' | 'transferred'; count: number }>;
+  byCategory: Array<{ name: string; count: number }>;
+  byDepartment: Array<{ name: string; count: number }>;
+}
+
+const summary = ref<SummaryData>({} as SummaryData);
+const recentAssets = ref<AssetItem[]>([]);
 
 const fetchData = async () => {
   try {
@@ -97,22 +106,22 @@ const fetchData = async () => {
   } catch {}
 };
 
-const formatMoney = (v) => Number(v).toLocaleString('zh-CN', { maximumFractionDigits: 2 });
-const formatStatus = (list, s) => (list?.find(i => i.status === s)?.count) || 0;
-const getPercentage = (count) => {
+const formatMoney = (v: number): string => Number(v).toLocaleString('zh-CN', { maximumFractionDigits: 2 });
+const formatStatus = (list: Array<{ status: 'in_use' | 'idle' | 'repair' | 'scrapped' | 'transferred'; count: number }>, s: 'in_use' | 'idle' | 'repair' | 'scrapped' | 'transferred'): number => (list?.find(i => i.status === s)?.count) || 0;
+const getPercentage = (count: number): number => {
   const total = summary.value.totalAssets || 1;
   return Math.round((count / total) * 100);
 };
-const statusText = (s) => ({ in_use: '正常使用', idle: '闲置', repair: '维修中', scrapped: '已报废', transferred: '已调拨' }[s] || s);
-const statusTag = (s) => ({ in_use: 'success', idle: 'info', repair: 'warning', scrapped: 'danger' }[s]);
+const statusText = (s: string | undefined): string => ({ in_use: '正常使用', idle: '闲置', repair: '维修中', scrapped: '已报废', transferred: '已调拨' }[s || ''] || s || '');
+const statusTag = (s: string | undefined): string | undefined => ({ in_use: 'success', idle: 'info', repair: 'warning', scrapped: 'danger' }[s || '']);
 
 onMounted(fetchData);
 </script>
 
 <style scoped>
 .card-title {
-  margin: 0 0 15px;
-  font-size: 16px;
-  color: #303133;
+  margin: 0 0 var(--spacing-sm);
+  font-size: var(--font-size-lg);
+  color: var(--text-primary);
 }
 </style>

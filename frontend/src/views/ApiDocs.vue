@@ -64,7 +64,7 @@
   </div>
 </template>
 
-<script setup>
+<script setup lang="ts"
 import { ref, onMounted } from 'vue';
 import { ElMessage } from 'element-plus';
 import { Document, Setting, CopyDocument, TopRight } from '@element-plus/icons-vue';

@@ -110,7 +110,7 @@
   </div>
 </template>
 
-<script setup>
+<script setup lang="ts"
 import { ref, computed, onMounted, onUnmounted, nextTick } from 'vue';
 import { Download, Refresh } from '@element-plus/icons-vue';
 import * as echarts from 'echarts';
