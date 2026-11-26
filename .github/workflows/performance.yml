@@ -1,52 +1,76 @@
 name: Performance Tests
 
+# k6 压测会产生高负载，仅在定时与手动触发时运行，不随每次 push 执行。
 on:
-  push:
-    branches: [main, develop]
-  pull_request:
-    branches: [main, develop]
   schedule:
-    - cron: '0 2 * * *'  # Daily at 2AM UTC
+    - cron: '0 2 * * *'  # 每天 02:00 UTC
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   k6-test:
     runs-on: ubuntu-latest
-    
+    timeout-minutes: 15
+
     steps:
       - uses: actions/checkout@v4
-      
+
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
-          
-      - name: Install frontend dependencies
-        working-directory: ./frontend
+          node-version: '24'
+          cache: 'npm'
+          cache-dependency-path: backend/package-lock.json
+
+      - name: Install backend dependencies
+        working-directory: ./backend
         run: npm ci
-        
-      - name: Start frontend in background
-        working-directory: ./frontend
-        run: npm run dev > /tmp/frontend.log 2>&1 &
-        
-      - name: Wait for frontend to be ready
-        run: sleep 15
-        
-      - name: Run k6 Login Test
-        uses: grafana/k6-action@main
+
+      # 直接压测后端，绕开前端代理；JWT 与 API 限流用环境变量放宽，仅测试进程生效。
+      - name: Start backend
+        working-directory: ./backend
+        env:
+          PORT: '3000'
+          JWT_SECRET: 'ci-only-jwt-secret-for-performance-tests-0123456789'
+          API_RATE_LIMIT: '100000'
+        run: |
+          nohup npm run dev > /tmp/backend.log 2>&1 &
+          echo "backend pid=$!"
+
+      - name: Wait for backend to be ready
+        run: |
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:3000/api/health > /dev/null 2>&1; then
+              echo "Backend ready"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "Backend failed to start, dumping log:"
+          cat /tmp/backend.log
+          exit 1
+
+      - name: Setup k6
+        uses: grafana/setup-k6-action@v1
+
+      - name: Run k6 tests
+        uses: grafana/run-k6-action@v1
+        env:
+          BASE_URL: 'http://127.0.0.1:3000'
         with:
-          scripts-path: tests/performance/login.spec.js
-          args: --vus 100 --duration 5m http://localhost:5173/api/auth/login
-      
-      - name: Run k6 Asset Query Test
-        uses: grafana/k6-action@main
+          path: |
+            tests/performance/login.spec.js
+            tests/performance/assets-query.spec.js
+          cloud-run-locally: true
+          parallel: false
+          fail-fast: true
+
+      - name: Upload backend log on failure
+        uses: actions/upload-artifact@v4
+        if: failure()
         with:
-          scripts-path: tests/performance/assets-query.spec.js
-          args: --vus 200 --duration 10m http://localhost:5173/api/assets
-      
-      - name: Upload Test Results
-        uses: actions/upload-artifact@v3
-        if: always()
-        with:
-          name: k6-report
-          path: tests/performance/report.json
+          name: backend-log
+          path: /tmp/backend.log
+          if-no-files-found: ignore
