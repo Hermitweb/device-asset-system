@@ -3,8 +3,8 @@ import { createPinia } from 'pinia';
 import type { Component } from 'vue';
 import App from './App.vue';
 import router from './router';
+import './styles/design-tokens.css'; // Design Tokens 为唯一真源，须先于业务样式导入
 import './style.css';
-import './styles/design-tokens.css'; // Import Design Tokens System
 
 // Element Plus 按需引入：
 // - 模板中的 <el-xxx /> 组件及其样式由 vite.config.js 中
@@ -19,7 +19,7 @@ import 'element-plus/es/components/message-box/style/css';
 import {
   ArrowDown, Cellphone, CopyDocument, DataAnalysis, Delete, Document,
   Download, Expand, Files, Finished, Fold, Goods, Lock, Monitor, Odometer,
-  Plus, Reading, Refresh, Setting, Sort, Tools, TopRight, Upload, User, View
+  Plus, Reading, Refresh, Setting, Sort, SwitchButton, Tools, TopRight, Upload, User, View, Menu
 } from '@element-plus/icons-vue';
 
 interface IconComponent {
@@ -29,7 +29,7 @@ interface IconComponent {
 const icons: IconComponent = {
   ArrowDown, Cellphone, CopyDocument, DataAnalysis, Delete, Document,
   Download, Expand, Files, Finished, Fold, Goods, Lock, Monitor, Odometer,
-  Plus, Reading, Refresh, Setting, Sort, Tools, TopRight, Upload, User, View
+  Plus, Reading, Refresh, Setting, Sort, SwitchButton, Tools, TopRight, Upload, User, View, Menu
 };
 
 const app = createApp(App);

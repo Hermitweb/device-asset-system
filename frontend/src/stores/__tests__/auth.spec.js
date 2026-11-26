@@ -59,6 +59,15 @@ describe('auth store', () => {
       store.user = { id: 2, username: 'bob', role: 'user' };
       expect(store.isAdmin).toBe(false);
     });
+
+    it('isAdmin：后端按 security.superRole 下发的 isSuper 优先于 role 字面量', () => {
+      // 超级角色键被改为 'super' 后，/auth/me 返回 isSuper: true
+      store.user = { id: 3, username: 'boss', role: 'super', isSuper: true };
+      expect(store.isAdmin).toBe(true);
+      // 非 admin 角色但 isSuper 缺失（旧后端兼容场景）
+      store.user = { id: 4, username: 'ops', role: 'operator' };
+      expect(store.isAdmin).toBe(false);
+    });
   });
 
   // ------------------------------------------------------------------
@@ -116,6 +125,7 @@ describe('auth store', () => {
         'department_id',
         'force_pwd_change',
         'id',
+        'isSuper',
         'real_name',
         'role',
         'username'
@@ -124,6 +134,7 @@ describe('auth store', () => {
         id: 7,
         username: 'alice',
         role: 'user',
+        isSuper: false,
         department_id: 3,
         real_name: '爱丽丝',
         force_pwd_change: true
@@ -150,12 +161,22 @@ describe('auth store', () => {
         id: 9,
         username: 'carol',
         role: 'user',
+        isSuper: false,
         department_id: null,
         real_name: null,
         force_pwd_change: false
       });
       expect(store.permissions).toEqual([]);
       expect(store.forcePwdChange).toBe(false);
+    });
+
+    it('成功：透传后端 isSuper 标志（自定义超级角色键场景）', async () => {
+      hoisted.api.get.mockResolvedValue(buildMePayload({ role: 'super', isSuper: true }));
+
+      await store.fetchUser();
+
+      expect(store.user.isSuper).toBe(true);
+      expect(store.isAdmin).toBe(true);
     });
 
     it('401：清空会话并继续上抛错误（不能吞掉）', async () => {

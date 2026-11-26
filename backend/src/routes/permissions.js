@@ -41,9 +41,7 @@ router.put('/roles/:roleKey', auth, requireRole('admin'), (req, res) => {
 
 router.delete('/roles/:roleKey', auth, requireRole('admin'), (req, res) => {
   const roleKey = req.params.roleKey;
-  if (['admin', 'user', 'manager', 'operator', 'viewer'].includes(roleKey)) {
-    return res.status(400).json({ error: '系统内置角色不能删除' });
-  }
+  // 删除仅移除配置覆盖，内置角色会自动回退到 DEFAULT_ROLES 默认值，不会锁死系统，故不设例外。
   const cfg = db.prepare("SELECT value FROM system_configs WHERE [key] = 'role_permissions'").get();
   let roles;
   try { roles = cfg ? JSON.parse(cfg.value) : {}; } catch { roles = {}; }

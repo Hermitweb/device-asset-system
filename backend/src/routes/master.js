@@ -130,10 +130,17 @@ router.post('/users', auth, requireRole('admin'), ah(async (req, res) => {
 
 router.put('/users/:id', auth, requireRole('admin'), ah(async (req, res) => {
   try {
-    const { real_name, role, phone, department_id, password } = req.body;
+    const { username, real_name, role, phone, department_id, password } = req.body;
     // 部分更新：仅修改提供的字段，避免缺省字段触发 NOT NULL / 覆盖已有数据
     const fields = [];
     const values = [];
+    if (username !== undefined) {
+      const u = String(username).trim();
+      if (!/^[A-Za-z0-9_.-]{3,30}$/.test(u)) return res.status(400).json({ error: '用户名须为 3-30 位字母、数字、点、下划线或连字符' });
+      const dup = db.prepare('SELECT id FROM users WHERE username = ? AND id <> ?').get(u, req.params.id);
+      if (dup) return res.status(400).json({ error: '用户名已被占用' });
+      fields.push('username=?'); values.push(u);
+    }
     if (real_name !== undefined) { fields.push('real_name=?'); values.push(real_name); }
     if (role !== undefined) {
       // 角色键须存在于 rbac.js 的内置角色或系统自定义角色中（原白名单遗漏 manager、且含不存在的 user）

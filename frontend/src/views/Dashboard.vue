@@ -3,25 +3,25 @@
     <WarningBanner />
     
     <el-row :gutter="20">
-      <el-col :span="6">
+      <el-col :xs="12" :sm="12" :md="6" :lg="6">
         <div class="card stat-card">
           <div class="stat-value">{{ summary.totalAssets || 0 }}</div>
           <div class="stat-label">资产总数</div>
         </div>
       </el-col>
-      <el-col :span="6">
+      <el-col :xs="12" :sm="12" :md="6" :lg="6">
         <div class="card stat-card">
           <div class="stat-value">¥{{ formatMoney(summary.totalValue || 0) }}</div>
           <div class="stat-label">资产总值</div>
         </div>
       </el-col>
-      <el-col :span="6">
+      <el-col :xs="12" :sm="12" :md="6" :lg="6">
         <div class="card stat-card">
           <div class="stat-value">{{ formatStatus(summary.byStatus, 'in_use') }}</div>
           <div class="stat-label">正常使用</div>
         </div>
       </el-col>
-      <el-col :span="6">
+      <el-col :xs="12" :sm="12" :md="6" :lg="6">
         <div class="card stat-card">
           <div class="stat-value">{{ formatStatus(summary.byStatus, 'idle') }}</div>
           <div class="stat-label">闲置资产</div>
@@ -29,32 +29,32 @@
       </el-col>
     </el-row>
 
-    <el-row :gutter="20">
-      <el-col :span="12">
-        <div class="card">
+    <el-row :gutter="20" class="distribution-row">
+      <el-col :xs="24" :sm="24" :md="12" :lg="12">
+        <div class="card distribution-card">
           <h3 class="card-title">资产类别分布</h3>
           <el-table :data="summary.byCategory || []" stripe>
             <el-table-column prop="name" label="类别" />
             <el-table-column prop="count" label="数量" />
             <el-table-column label="占比">
               <template #default="{ row }">
-                <el-progress :percentage="getPercentage(row.count)" />
-              </template>
-            </el-table-column>
+                  <el-progress :percentage="getPercentage(row.count)" :stroke-width="8" />
+                </template>
+              </el-table-column>
           </el-table>
         </div>
       </el-col>
-      <el-col :span="12">
-        <div class="card">
+      <el-col :xs="24" :sm="24" :md="12" :lg="12">
+        <div class="card distribution-card">
           <h3 class="card-title">部门资产分布</h3>
           <el-table :data="summary.byDepartment || []" stripe>
             <el-table-column prop="name" label="部门" />
             <el-table-column prop="count" label="数量" />
             <el-table-column label="占比">
               <template #default="{ row }">
-                <el-progress :percentage="getPercentage(row.count)" status="success" />
-              </template>
-            </el-table-column>
+                  <el-progress :percentage="getPercentage(row.count)" :stroke-width="8" />
+                </template>
+              </el-table-column>
           </el-table>
         </div>
       </el-col>
@@ -62,7 +62,7 @@
 
     <div class="card">
       <div class="page-header">
-        <span class="page-title">最近资产</span>
+        <span class="card-title">最近资产</span>
         <el-button type="primary" @click="$router.push('/assets')">查看全部</el-button>
       </div>
       <el-table :data="recentAssets" stripe>
@@ -120,8 +120,17 @@ onMounted(fetchData);
 
 <style scoped>
 .card-title {
-  margin: 0 0 var(--spacing-sm);
+  margin:0 0 var(--spacing-sm);
   font-size: var(--font-size-lg);
   color: var(--text-primary);
 }
+
+/* 两张分布卡等高，底边对齐 */
+.distribution-row {
+  align-items: stretch;
+}
+.distribution-card {
+  height: 100%;
+}
 </style>
+

@@ -384,4 +384,27 @@ router.delete('/logs', auth, requireRole('admin'), (req, res) => {
   res.json({ success: true });
 });
 
+// ===== 单据删除 =====
+// 调拨/维修/报废/盘点历史上只能新增与流转，测试或误建单据在图形界面无法清除；
+// 这里为管理员补齐删除入口（盘点同时清理明细，避免孤儿数据）。
+const deletableDocuments = {
+  transfers: { table: 'asset_transfers', label: '调拨单' },
+  repairs: { table: 'asset_repairs', label: '维修单' },
+  scraps: { table: 'asset_scraps', label: '报废单' },
+  inventory: { table: 'inventory_tasks', label: '盘点任务', children: 'inventory_items' }
+};
+
+for (const [key, cfg] of Object.entries(deletableDocuments)) {
+  router.delete(`/${key}/:id`, auth, requireRole('admin'), (req, res) => {
+    const id = req.params.id;
+    if (cfg.children) {
+      try { db.prepare(`DELETE FROM ${cfg.children} WHERE task_id = ?`).run(id); } catch {}
+    }
+    const info = db.prepare(`DELETE FROM ${cfg.table} WHERE id = ?`).run(id);
+    if (!info.changes) return res.status(404).json({ error: `${cfg.label}不存在` });
+    logOperation(req.user.id, '删除单据', `${key}:${id}`, `删除${cfg.label}`);
+    res.json({ success: true });
+  });
+}
+
 export default router;

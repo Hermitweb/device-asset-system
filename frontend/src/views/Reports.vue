@@ -1,37 +1,37 @@
 <template>
   <div>
-    <div class="page-header">
+    <div class="page-header reports-header">
       <span class="page-title">统计报表</span>
-      <div>
-        <el-select v-model="reportType" placeholder="报表类型" style="width: 150px" @change="handleReportTypeChange">
+      <div class="reports-toolbar">
+        <el-select v-model="reportType" placeholder="报表类型" class="reports-select" @change="handleReportTypeChange">
           <el-option label="综合概览" value="summary" />
           <el-option label="自定义报表" value="custom" />
         </el-select>
         <el-button @click="fetchData"><el-icon><Refresh /></el-icon> 刷新</el-button>
-        <el-button type="success" @click="handleExport"><el-icon><Download /></el-icon> 导出</el-button>
+        <el-button @click="handleExport"><el-icon><Download /></el-icon> 导出</el-button>
       </div>
     </div>
 
     <el-row :gutter="20">
-      <el-col :span="6">
+      <el-col :xs="12" :sm="12" :md="6">
         <div class="card stat-card">
           <div class="stat-value">{{ summary.totalAssets || 0 }}</div>
           <div class="stat-label">资产总数</div>
         </div>
       </el-col>
-      <el-col :span="6">
+      <el-col :xs="12" :sm="12" :md="6">
         <div class="card stat-card">
           <div class="stat-value">¥{{ formatMoney(summary.totalValue || 0) }}</div>
           <div class="stat-label">资产总值</div>
         </div>
       </el-col>
-      <el-col :span="6">
+      <el-col :xs="12" :sm="12" :md="6">
         <div class="card stat-card">
           <div class="stat-value">{{ totalCategories }}</div>
           <div class="stat-label">资产类别</div>
         </div>
       </el-col>
-      <el-col :span="6">
+      <el-col :xs="12" :sm="12" :md="6">
         <div class="card stat-card">
           <div class="stat-value">{{ summary.byStatus?.find(s => s.status === 'in_use')?.count || 0 }}</div>
           <div class="stat-label">正常使用</div>
@@ -40,16 +40,22 @@
     </el-row>
 
     <el-row :gutter="20" style="margin-top: 20px">
-      <el-col :span="12">
+      <el-col :xs="24" :md="12">
         <div class="card">
           <h3 class="card-title">资产状态分布</h3>
-          <div ref="statusChartRef" class="chart-container"></div>
+          <div class="chart-with-empty">
+            <div ref="statusChartRef" class="chart-container" :class="{ 'chart-hidden': isStatusEmpty }"></div>
+            <EmptyState v-if="isStatusEmpty" icon="chart" title="暂无资产数据" description="录入资产后，状态分布图将在此生成" class="chart-empty" />
+          </div>
         </div>
       </el-col>
-      <el-col :span="12">
+      <el-col :xs="24" :md="12">
         <div class="card">
           <h3 class="card-title">资产类别分布</h3>
-          <div ref="categoryChartRef" class="chart-container"></div>
+          <div class="chart-with-empty">
+            <div ref="categoryChartRef" class="chart-container" :class="{ 'chart-hidden': isCategoryEmpty }"></div>
+            <EmptyState v-if="isCategoryEmpty" icon="chart" title="暂无资产数据" description="录入资产后，类别分布图将在此生成" class="chart-empty" />
+          </div>
         </div>
       </el-col>
     </el-row>
@@ -64,13 +70,13 @@
     </el-row>
 
     <el-row :gutter="20" style="margin-top: 20px">
-      <el-col :span="12">
+      <el-col :xs="24" :md="12">
         <div class="card">
           <h3 class="card-title">部门资产分布</h3>
           <div ref="deptChartRef" class="chart-container"></div>
         </div>
       </el-col>
-      <el-col :span="12">
+      <el-col :xs="24" :md="12">
         <div class="card">
           <h3 class="card-title">资产价值分析</h3>
           <div ref="valueChartRef" class="chart-container"></div>
@@ -110,11 +116,12 @@
   </div>
 </template>
 
-<script setup lang="ts"
+<script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted, nextTick } from 'vue';
 import { Download, Refresh } from '@element-plus/icons-vue';
 import * as echarts from 'echarts';
 import api from '../api';
+import EmptyState from '../components/EmptyState.vue';
 
 const summary = ref({});
 const reportType = ref('summary');
@@ -138,6 +145,15 @@ const statusText = (s) => ({ in_use: '正常使用', idle: '闲置', repair: '�
 const statusColorMap = { in_use: '#67C23A', idle: '#909399', repair: '#E6A23C', scrapped: '#F56C6C' };
 
 const totalCategories = computed(() => (summary.value.byCategory || []).length);
+// 空状态：所有分类计数为 0 时显示 el-empty，避免全 0 大灰环误导为加载失败
+const isStatusEmpty = computed(() => {
+  const list = summary.value.byStatus || [];
+  return list.length === 0 || list.every(s => !s.count);
+});
+const isCategoryEmpty = computed(() => {
+  const list = summary.value.byCategory || [];
+  return list.length === 0 || list.every(c => !c.count);
+});
 
 const initCharts = () => {
   // 幂等初始化：刷新按钮会重复调用 fetchData，必须复用已有实例，
@@ -244,8 +260,17 @@ const updateDeptChart = () => {
   
   deptChart.setOption({
     tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
-    grid: { left: '3%', right: '4%', bottom: '3%', containLabel: true },
-    xAxis: { type: 'category', data: data.map(d => d.name), axisLabel: { rotate: 30 } },
+    grid: { left: '3%', right: '4%', bottom: '8%', containLabel: true },
+    xAxis: {
+      type: 'category',
+      data: data.map(d => d.name),
+      axisLabel: {
+        rotate: 30,
+        width: 72,
+        overflow: 'truncate',
+        formatter: (name) => (name.length > 8 ? name.slice(0, 8) + '…' : name)
+      }
+    },
     yAxis: { type: 'value', name: '资产数量' },
     series: [{
       name: '资产数量',
@@ -272,8 +297,17 @@ const updateValueChart = async () => {
     valueChart.setOption({
       tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
       legend: { data: ['原值', '净值'] },
-      grid: { left: '3%', right: '4%', bottom: '3%', containLabel: true },
-      xAxis: { type: 'category', data: categories, axisLabel: { rotate: 30 } },
+      grid: { left: '3%', right: '4%', bottom: '8%', containLabel: true },
+      xAxis: {
+        type: 'category',
+        data: categories,
+        axisLabel: {
+          rotate: 30,
+          width: 72,
+          overflow: 'truncate',
+          formatter: (name) => (name.length > 8 ? name.slice(0, 8) + '…' : name)
+        }
+      },
       yAxis: { type: 'value', name: '金额(元)' },
       series: [
         {
@@ -354,12 +388,56 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
-.card-title {
-  margin: 0 0 15px;
-  font-size: 16px;
-  color: #303133;
+/* 标题不折行，筛选区独立换行避免窄屏重叠 */
+.reports-header {
+  flex-wrap: wrap;
+  gap: var(--spacing-md);
+}
+.reports-header .page-title {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.reports-toolbar {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-sm);
+  flex-wrap: wrap;
+}
+.reports-select {
+  width: 150px;
+}
+@media (max-width: 575px) {
+  .reports-header .page-title {
+    width: 100%;
+  }
+  .reports-toolbar {
+    width: 100%;
+  }
+  .reports-select {
+    flex: 1 1 140px;
+    width: auto;
+  }
 }
 
+.card-title {
+  margin:0 0 15px;
+  font-size: var(--font-size-lg);
+  color: var(--text-primary);
+}
+
+.chart-with-empty {
+  position: relative;
+}
+.chart-hidden {
+  visibility: hidden;
+}
+.chart-empty {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
 .chart-container {
   width: 100%;
   height: 300px;
@@ -373,10 +451,10 @@ onUnmounted(() => {
 .custom-report-bar {
   display: flex;
   align-items: center;
-  gap: 12px;
-  margin-bottom: 16px;
-  padding: 12px;
-  background: #f5f7fa;
+  gap:var(--spacing-1_5);
+  margin-bottom:var(--spacing-md);
+  padding:var(--spacing-1_5);
+  background: var(--bg-color-base);
   border-radius: 4px;
 }
 </style>

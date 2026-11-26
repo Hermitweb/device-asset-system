@@ -1,57 +1,125 @@
 <template>
   <div class="monitoring-container">
-    <el-row :gutter="20">
-      <el-col :span="8">
-        <el-card shadow="hover">
+    <el-row :gutter="20" class="monitor-info-row">
+      <el-col :xs="24" :sm="12" :lg="8">
+        <el-card shadow="hover" class="monitor-info-card">
           <template #header>
-            <span>系统资源</span>
+            <div class="card-header">
+              <span>系统资源</span>
+              <el-button v-if="isAdmin" size="small" link type="primary" @click="saveMonitorFields">保存</el-button>
+            </div>
           </template>
           <div v-loading="loading" class="resource-info">
             <div class="info-item">
               <span class="label">CPU 负载:</span>
-              <span class="value">{{ system.cpu?.load_1min || '--' }}%</span>
+              <el-input v-if="isAdmin" v-model="monitorForm['monitoring.cpu.load_1min']" size="small" class="mon-value-input" />
+              <span v-else class="value">{{ system.cpu?.load_1min || '--' }}%</span>
             </div>
             <div class="info-item">
               <span class="label">内存使用:</span>
-              <span class="value">{{ system.memory?.usage_percent || '--' }}%</span>
+              <el-input v-if="isAdmin" v-model="monitorForm['monitoring.memory.usage_percent']" size="small" class="mon-value-input" />
+              <span v-else class="value">{{ system.memory?.usage_percent || '--' }}%</span>
             </div>
             <div class="info-item">
               <span class="label">系统运行:</span>
-              <span class="value">{{ system.uptime?.system || '--' }}</span>
+              <el-input v-if="isAdmin" v-model="monitorForm['monitoring.uptime.system']" size="small" class="mon-value-input" />
+              <span v-else class="value">{{ system.uptime?.system || '--' }}</span>
             </div>
             <div class="info-item">
               <span class="label">进程运行:</span>
-              <span class="value">{{ system.uptime?.process || '--' }}</span>
+              <el-input v-if="isAdmin" v-model="monitorForm['monitoring.uptime.process']" size="small" class="mon-value-input" />
+              <span v-else class="value">{{ system.uptime?.process || '--' }}</span>
             </div>
             <div class="info-item">
               <span class="label">主机名:</span>
-              <span class="value">{{ system.hostname || '--' }}</span>
+              <el-input v-if="isAdmin" v-model="monitorForm['monitoring.hostname']" size="small" class="mon-value-input" />
+              <span v-else class="value">{{ system.hostname || '--' }}</span>
             </div>
           </div>
         </el-card>
       </el-col>
       
-      <el-col :span="8">
-        <el-card shadow="hover">
+      <el-col :xs="24" :sm="12" :lg="8">
+        <el-card shadow="hover" class="monitor-info-card">
           <template #header>
-            <span>数据库信息</span>
+            <div class="card-header">
+              <span>数据库信息</span>
+              <el-button v-if="isAdmin" size="small" link type="primary" @click="saveMonitorFields">保存</el-button>
+            </div>
           </template>
           <div v-loading="loading" class="resource-info">
             <div class="info-item">
               <span class="label">数据库类型:</span>
-              <span class="value">{{ system.database?.type || '--' }}</span>
+              <el-input v-if="isAdmin" v-model="monitorForm['monitoring.database.type']" size="small" class="mon-value-input" />
+              <span v-else class="value">{{ system.database?.type || '--' }}</span>
             </div>
             <div class="info-item">
               <span class="label">数据库大小:</span>
-              <span class="value">{{ system.database?.size || '--' }}</span>
+              <el-input v-if="isAdmin" v-model="monitorForm['monitoring.database.size']" size="small" class="mon-value-input" />
+              <span v-else class="value">{{ system.database?.size || '--' }}</span>
             </div>
             <div class="info-item">
               <span class="label">数据库路径:</span>
-              <span class="value path">{{ system.database?.path || '--' }}</span>
+              <el-input v-if="isAdmin" v-model="monitorForm['monitoring.database.path']" size="small" class="mon-value-input" />
+              <el-tooltip v-else :content="system.database?.path || '--'" placement="top" :disabled="!system.database?.path">
+                <span class="value path">{{ system.database?.path || '--' }}</span>
+              </el-tooltip>
             </div>
           </div>
-          <el-divider />
-          <div class="db-stats">
+        </el-card>
+      </el-col>
+
+      <el-col :xs="24" :sm="12" :lg="8">
+        <el-card shadow="hover" class="monitor-info-card">
+          <template #header>
+            <div class="card-header">
+              <span>系统配置</span>
+              <div>
+                <el-button v-if="isAdmin" size="small" link type="primary" @click="saveMonitorFields">保存</el-button>
+                <el-button v-if="isAdmin" size="small" link type="primary" @click="goEditConfig">编辑配置</el-button>
+              </div>
+            </div>
+          </template>
+          <div v-loading="configLoading" class="resource-info">
+            <div class="info-item">
+              <span class="label">Node版本:</span>
+              <el-input v-if="isAdmin" v-model="monitorForm['monitoringConfig.node_version']" size="small" class="mon-value-input" />
+              <span v-else class="value">{{ config.node_version || '--' }}</span>
+            </div>
+            <div class="info-item">
+              <span class="label">运行环境:</span>
+              <el-input v-if="isAdmin" v-model="monitorForm['monitoringConfig.environment']" size="small" class="mon-value-input" />
+              <el-tag v-else :type="config.environment === 'production' ? 'success' : 'warning'" size="small">{{ config.environment || '--' }}</el-tag>
+            </div>
+            <div class="info-item">
+              <span class="label">端口:</span>
+              <el-input v-if="isAdmin" v-model="monitorForm['monitoringConfig.port']" size="small" class="mon-value-input" />
+              <span v-else class="value">{{ config.port || '--' }}</span>
+            </div>
+            <div class="info-item">
+              <span class="label">API限流:</span>
+              <el-input v-if="isAdmin" v-model="monitorForm['monitoringConfig.api_rate_limit']" size="small" class="mon-value-input" />
+              <span v-else class="value">{{ config.api_rate_limit || '--' }} 次/分钟</span>
+            </div>
+            <div class="info-item">
+              <span class="label">加密强度:</span>
+              <el-input v-if="isAdmin" v-model="monitorForm['monitoringConfig.bcrypt_rounds']" size="small" class="mon-value-input" />
+              <span v-else class="value">{{ config.bcrypt_rounds || '--' }} 轮</span>
+            </div>
+          </div>
+        </el-card>
+      </el-col>
+    </el-row>
+
+    <el-row :gutter="20" style="margin-top: 20px">
+      <el-col :span="24">
+        <el-card shadow="hover">
+          <template #header>
+            <div class="card-header">
+              <span>数据库表统计</span>
+            </div>
+          </template>
+          <div v-loading="loading" class="db-stats">
             <div v-for="table in dbStats.tables" :key="table.table" class="db-stat-item">
               <span class="table-name">{{ getTableName(table.table) }}</span>
               <el-progress :percentage="Math.min(table.count / 10, 100)" :stroke-width="8" />
@@ -60,42 +128,8 @@
           </div>
         </el-card>
       </el-col>
-      
-      <el-col :span="8">
-        <el-card shadow="hover">
-          <template #header>
-            <span>系统配置</span>
-          </template>
-          <div v-loading="configLoading" class="resource-info">
-            <div class="info-item">
-              <span class="label">Node版本:</span>
-              <span class="value">{{ config.node_version || '--' }}</span>
-            </div>
-            <div class="info-item">
-              <span class="label">运行环境:</span>
-              <span class="value">
-                <el-tag :type="config.environment === 'production' ? 'success' : 'warning'" size="small">
-                  {{ config.environment || '--' }}
-                </el-tag>
-              </span>
-            </div>
-            <div class="info-item">
-              <span class="label">端口:</span>
-              <span class="value">{{ config.port || '--' }}</span>
-            </div>
-            <div class="info-item">
-              <span class="label">API限流:</span>
-              <span class="value">{{ config.api_rate_limit || '--' }} 次/分钟</span>
-            </div>
-            <div class="info-item">
-              <span class="label">加密强度:</span>
-              <span class="value">{{ config.bcrypt_rounds || '--' }} 轮</span>
-            </div>
-          </div>
-        </el-card>
-      </el-col>
     </el-row>
-    
+
     <el-row :gutter="20" style="margin-top: 20px">
       <el-col :span="24">
         <el-card shadow="hover">
@@ -137,9 +171,58 @@
   </div>
 </template>
 
-<script setup lang="ts"
-import { ref, watch, onMounted, onUnmounted } from 'vue';
+<script setup lang="ts">
+import { ref, watch, computed, onMounted, onUnmounted } from 'vue';
+import { useRouter } from 'vue-router';
+import { reactive } from 'vue';
 import api from '../api';
+import { useAuthStore } from '../stores/auth';
+
+const router = useRouter();
+const authStore = useAuthStore();
+const isAdmin = computed(() => authStore.isAdmin);
+const goEditConfig = () => router.push({ path: '/settings', query: { tab: 'runtime' } });
+
+// 就地可编辑字段
+const monitorForm = reactive<Record<string, string>>({});
+const monitorPaths = [
+  'monitoring.cpu.load_1min', 'monitoring.memory.usage_percent', 'monitoring.uptime.system',
+  'monitoring.uptime.process', 'monitoring.hostname', 'monitoring.database.type',
+  'monitoring.database.size', 'monitoring.database.path', 'monitoringConfig.node_version',
+  'monitoringConfig.environment', 'monitoringConfig.port', 'monitoringConfig.api_rate_limit',
+  'monitoringConfig.bcrypt_rounds'
+];
+const fillMonitorForm = () => {
+  const s: any = system.value || {};
+  const c: any = config.value || {};
+  const values: Record<string, any> = {
+    'monitoring.cpu.load_1min': s.cpu?.load_1min,
+    'monitoring.memory.usage_percent': s.memory?.usage_percent,
+    'monitoring.uptime.system': s.uptime?.system,
+    'monitoring.uptime.process': s.uptime?.process,
+    'monitoring.hostname': s.hostname,
+    'monitoring.database.type': s.database?.type,
+    'monitoring.database.size': s.database?.size,
+    'monitoring.database.path': s.database?.path,
+    'monitoringConfig.node_version': c.node_version,
+    'monitoringConfig.environment': c.environment,
+    'monitoringConfig.port': c.port,
+    'monitoringConfig.api_rate_limit': c.api_rate_limit,
+    'monitoringConfig.bcrypt_rounds': c.bcrypt_rounds
+  };
+  for (const p of monitorPaths) monitorForm[p] = values[p] === undefined || values[p] === null ? '' : String(values[p]);
+};
+const saveMonitorFields = async () => {
+  try {
+    const overrides: Record<string, string> = {};
+    for (const p of monitorPaths) overrides[p] = monitorForm[p] ?? '';
+    const res = await api.put('/runtime-config/display-overrides', { overrides });
+    ElMessage.success(res.message || '已保存');
+    await fetchData();
+  } catch (e) {
+    ElMessage.error(e?.response?.data?.error || '保存失败');
+  }
+};
 
 const loading = ref(false);
 const configLoading = ref(false);
@@ -186,6 +269,7 @@ const fetchSystem = async () => {
     dbStats.value = dbRes;
     config.value = configRes;
     logs.value = logsRes.logs || [];
+    fillMonitorForm();
   } catch (e) {
     console.error('Fetch monitoring error:', e.message);
   }
@@ -220,50 +304,73 @@ onUnmounted(() => {
 
 <style scoped>
 .monitoring-container {
-  padding: 20px;
+  padding:var(--spacing-md);
+}
+
+/* 三张信息卡等高：让 el-col 拉伸、卡片撑满，避免底边参差 */
+.monitor-info-row {
+  align-items: stretch;
+}
+.monitor-info-row .monitor-info-card {
+  height: 100%;
 }
 
 .resource-info .info-item {
   display: flex;
+  align-items: center;
   justify-content: space-between;
-  margin-bottom: 10px;
-  font-size: 14px;
+  gap:var(--spacing-sm);
+  margin-bottom:var(--spacing-md);
+  font-size: var(--font-size-base);
 }
 
 .resource-info .label {
-  color: #909399;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .resource-info .value {
-  color: #303133;
-  font-weight: 500;
+  color: var(--text-primary);
+  font-weight: var(--font-weight-medium);
+  text-align: right;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
 }
 
 .resource-info .value.path {
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   max-width: 200px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
+.db-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap:var(--spacing-sm) var(--spacing-lg);
+}
 .db-stats .db-stat-item {
   display: flex;
   align-items: center;
-  margin-bottom: 8px;
-  font-size: 13px;
+  gap:var(--spacing-sm);
+  font-size: var(--font-size-sm);
+}
+.db-stats .db-stat-item :deep(.el-progress) {
+  flex: 1;
 }
 
 .db-stats .table-name {
   width: 80px;
-  color: #606266;
+  color: var(--text-regular);
 }
 
 .db-stats .table-count {
   width: 60px;
   text-align: right;
-  color: #909399;
-  font-size: 12px;
+  color: var(--text-secondary);
+  font-size: var(--font-size-xs);
 }
 
 .card-header {
@@ -272,17 +379,35 @@ onUnmounted(() => {
   align-items: center;
 }
 
+.mon-value-input {
+  width: 130px;
+}
 .log-preview {
-  background: #f5f7fa;
-  padding: 8px 12px;
+  background: var(--bg-color-base);
+  padding:var(--spacing-lg);
   border-radius: 4px;
   font-family: Consolas, Monaco, monospace;
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   line-height: 1.6;
   max-height: 200px;
   overflow: auto;
   white-space: pre-wrap;
   word-break: break-all;
-  margin: 0;
+  margin:0;
 }
 </style>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

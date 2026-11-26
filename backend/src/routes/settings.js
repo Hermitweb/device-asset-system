@@ -9,9 +9,20 @@ import { auth, hashPassword, verifyPassword } from './auth.js';
 import { validatePasswordStrength } from '../password.js';
 import { backupNow } from '../backup.js';
 import { initSchema } from '../init.js';
+import { getConfig as getRuntimeConfig } from '../configCenter.js';
+import { applyDisplayOverrides } from '../displayOverride.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+
+// 应用版本统一取自 package.json，避免界面显示 init.js 里写死的旧种子版本
+const APP_VERSION = (() => {
+  try {
+    return 'v' + JSON.parse(fs.readFileSync(path.join(__dirname, '../package.json'), 'utf8')).version;
+  } catch {
+    return 'v1.3.1';
+  }
+})();
 
 const uploadDir = path.join(__dirname, '../../uploads');
 if (!fs.existsSync(uploadDir)) fs.mkdirSync(uploadDir, { recursive: true });
@@ -47,6 +58,58 @@ router.put('/profile', auth, (req, res) => {
   res.json(user);
 });
 
+// 管理员编辑用户资料字段（用户名/姓名/角色/创建时间）。
+// 普通用户仍只能用 PUT /profile 修改自己的 real_name；此处仅管理员可用。
+router.put('/profile/admin', auth, (req, res) => {
+  if (req.user.role !== 'admin') return res.status(403).json({ error: '仅管理员可编辑用户资料' });
+  const d = getDb();
+  const { id, username, real_name, role, created_at } = req.body;
+  if (!id) return res.status(400).json({ error: '缺少用户 ID' });
+  const target = d.prepare('SELECT id, username, role FROM users WHERE id = ?').get(id);
+  if (!target) return res.status(404).json({ error: '用户不存在' });
+
+  const sets = [];
+  const vals = [];
+  if (username !== undefined) {
+    const u = String(username).trim();
+    if (!/^[A-Za-z0-9_.-]{3,30}$/.test(u)) return res.status(400).json({ error: '用户名须为 3-30 位字母、数字、点、下划线或连字符' });
+    const dup = d.prepare('SELECT id FROM users WHERE username = ? AND id <> ?').get(u, id);
+    if (dup) return res.status(400).json({ error: '用户名已被其他用户占用' });
+    sets.push('username=?'); vals.push(u);
+  }
+  if (real_name !== undefined) {
+    const n = String(real_name).trim();
+    if (!n) return res.status(400).json({ error: '姓名不能为空' });
+    sets.push('real_name=?'); vals.push(n);
+  }
+  if (role !== undefined) {
+    if (role === 'admin' && target.role !== 'admin') {
+      // 允许授予管理员，但需明确；此处放行，界面有二次确认
+    }
+    const known = ['admin', 'manager', 'operator', 'viewer', 'user'];
+    if (!known.includes(role) && !/^[A-Za-z0-9_-]{1,40}$/.test(role)) {
+      return res.status(400).json({ error: '角色标识不合法' });
+    }
+    sets.push('role=?'); vals.push(role);
+  }
+  if (created_at !== undefined) {
+    const t = String(created_at).trim();
+    if (!/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}$/.test(t)) {
+      return res.status(400).json({ error: '创建时间格式应为 YYYY-MM-DD HH:mm:ss' });
+    }
+    sets.push('created_at=?'); vals.push(t.replace('T', ' '));
+  }
+  if (!sets.length) return res.status(400).json({ error: '没有可更新的字段' });
+  vals.push(id);
+  try {
+    d.prepare(`UPDATE users SET ${sets.join(', ')} WHERE id = ?`).run(...vals);
+  } catch (e) {
+    return res.status(500).json({ error: '保存失败: ' + e.message });
+  }
+  const user = d.prepare('SELECT id, username, real_name, role, created_at FROM users WHERE id = ?').get(id);
+  res.json(user);
+});
+
 router.post('/password', auth, ah(async (req, res) => {
   const d = getDb();
   const { old_password, new_password } = req.body;
@@ -79,31 +142,38 @@ router.get('/system-info', auth, (req, res) => {
   const type = getCurrentType();
   const counts = {};
   const tables = ['users', 'assets', 'categories', 'departments', 'suppliers', 'locations', 'operation_logs'];
+  // 与仪表盘/报表保持同一口径：软删除（deleted_at）记录不计入统计，
+  // 否则清空资产后系统设置仍会显示幽灵数字。
+  const softDeleteTables = new Set(['assets', 'users']);
   for (const t of tables) {
     try {
-      counts[t] = d.prepare(`SELECT COUNT(*) as c FROM ${t}`).get()?.c || 0;
+      const where = softDeleteTables.has(t) ? ' WHERE deleted_at IS NULL' : '';
+      counts[t] = d.prepare(`SELECT COUNT(*) as c FROM ${t}${where}`).get()?.c || 0;
     } catch { counts[t] = 0; }
   }
-  try { counts.in_use = d.prepare("SELECT COUNT(*) as c FROM assets WHERE status = 'in_use'").get()?.c || 0; } catch { counts.in_use = 0; }
-  try { counts.idle = d.prepare("SELECT COUNT(*) as c FROM assets WHERE status = 'idle'").get()?.c || 0; } catch { counts.idle = 0; }
-  try { counts.repair = d.prepare("SELECT COUNT(*) as c FROM assets WHERE status = 'repair'").get()?.c || 0; } catch { counts.repair = 0; }
-  try { counts.scrapped = d.prepare("SELECT COUNT(*) as c FROM assets WHERE status = 'scrapped'").get()?.c || 0; } catch { counts.scrapped = 0; }
+  try { counts.in_use = d.prepare("SELECT COUNT(*) as c FROM assets WHERE status = 'in_use' AND deleted_at IS NULL").get()?.c || 0; } catch { counts.in_use = 0; }
+  try { counts.idle = d.prepare("SELECT COUNT(*) as c FROM assets WHERE status = 'idle' AND deleted_at IS NULL").get()?.c || 0; } catch { counts.idle = 0; }
+  try { counts.repair = d.prepare("SELECT COUNT(*) as c FROM assets WHERE status = 'repair' AND deleted_at IS NULL").get()?.c || 0; } catch { counts.repair = 0; }
+  try { counts.scrapped = d.prepare("SELECT COUNT(*) as c FROM assets WHERE status = 'scrapped' AND deleted_at IS NULL").get()?.c || 0; } catch { counts.scrapped = 0; }
 
   const cfg = {};
   try {
     d.prepare('SELECT key, value FROM system_configs').all().forEach(r => { cfg[r.key] = r.value; });
   } catch {}
 
-  const dbTypeLabel = type === 'mysql' ? 'MySQL' : type === 'mssql' ? 'SQL Server' : type === 'access' ? 'Access' : 'SQLite';
+  const dbTypeLabel = getRuntimeConfig('display.dbTypeLabel')
+    || (type === 'mysql' ? 'MySQL' : type === 'mssql' ? 'SQL Server' : type === 'access' ? 'Access' : 'SQLite');
 
-  res.json({
-    version: cfg.system_version || 'v1.0.0',
+  const payload = {
+    // 版本号取自 package.json，允许管理员在「运行配置 > 显示覆盖」中覆盖
+    version: getRuntimeConfig('display.version') || APP_VERSION,
     system_name: cfg.system_name || '设备资产管理系统',
     database: dbTypeLabel,
     db_type: type,
     db_journal_mode: type === 'access' ? 'N/A (readonly)' : 'N/A',
     db_integrity: 'ok',
-    server_time: new Date().toLocaleString('zh-CN', { hour12: false }),
+    server_time: getRuntimeConfig('display.serverTimeOverride')
+      || new Date().toLocaleString(getRuntimeConfig('display.serverTimeFormat') || 'zh-CN', { hour12: false }),
     counts: {
       users: counts.users,
       assets: counts.assets,
@@ -117,7 +187,10 @@ router.get('/system-info', auth, (req, res) => {
       assets_repair: counts.repair,
       assets_scrapped: counts.scrapped
     }
-  });
+  };
+  // 管理员可为统计/展示字段设置自定义显示文本（按 systemInfo.* 路径覆盖）
+  applyDisplayOverrides(payload, 'systemInfo');
+  res.json(payload);
 });
 
 router.get('/config', (req, res) => {
@@ -129,7 +202,7 @@ router.get('/config', (req, res) => {
   res.json({
     system_name: config.system_name || '设备资产管理系统',
     system_logo: config.system_logo || '',
-    system_version: config.system_version || 'v1.0.0',
+    system_version: APP_VERSION,
     warnings_enabled: config.warnings_enabled !== 'false' && config.warnings_enabled !== '0'
   });
 });
@@ -157,14 +230,18 @@ router.put('/config', auth, (req, res) => {
   res.json({
     system_name: cfg.system_name || '设备资产管理系统',
     system_logo: cfg.system_logo || '',
-    system_version: cfg.system_version || 'v1.0.0',
+    system_version: APP_VERSION,
     warnings_enabled: cfg.warnings_enabled !== 'false' && cfg.warnings_enabled !== '0'
   });
 });
 
 router.get('/db-info', auth, (req, res) => {
   if (req.user.role !== 'admin') return res.status(403).json({ error: '仅管理员可查看数据库信息' });
-  res.json(getDatabaseInfo());
+  const info = getDatabaseInfo();
+  // connected 是布尔值，显示覆盖需要文本；先转换为中文标签再应用覆盖
+  info.connected = info.connected ? '已连接' : '已断开';
+  applyDisplayOverrides(info, 'dbInfo');
+  res.json(info);
 });
 
 router.get('/db-config', auth, (req, res) => {
@@ -189,28 +266,87 @@ router.post('/db-config/test', auth, ah(async (req, res) => {
   }
 }));
 
+// 校验目标数据库配置必填项，避免切换后因参数缺失导致全局不可用
+function validateDbConfigForApply(cfg) {
+  const t = cfg.type;
+  if (!['sqlite', 'mysql', 'mssql', 'access'].includes(t)) return `不支持的数据库类型: ${t}`;
+  if (t === 'sqlite' && !cfg.sqlite?.filename) return '请填写 SQLite 数据库文件名';
+  if (t === 'mysql') {
+    const m = cfg.mysql || {};
+    if (!m.host || !m.user || !m.database) return 'MySQL 需要填写主机、用户名和数据库名';
+    if (!Number.isInteger(Number(m.port)) || Number(m.port) < 1 || Number(m.port) > 65535) return 'MySQL 端口不合法';
+  }
+  if (t === 'mssql') {
+    const m = cfg.mssql || {};
+    if (!m.server || !m.user || !m.database) return 'SQL Server 需要填写服务器、用户名和数据库名';
+    if (!Number.isInteger(Number(m.port)) || Number(m.port) < 1 || Number(m.port) > 65535) return 'SQL Server 端口不合法';
+  }
+  if (t === 'access' && !cfg.access?.filename) return '请填写 Access 数据库文件';
+  return null;
+}
+
 router.post('/db-config/apply', auth, ah(async (req, res) => {
   if (req.user.role !== 'admin') return res.status(403).json({ error: '仅管理员可修改数据库配置' });
   const cfg = req.body;
   if (!cfg || !cfg.type) return res.status(400).json({ error: '请指定数据库类型' });
-  if (cfg.type !== 'sqlite') {
-    return res.status(400).json({ error: `当前版本仅完整支持 SQLite 数据库，暂不支持切换到 ${cfg.type}` });
-  }
+
+  const invalid = validateDbConfigForApply(cfg);
+  if (invalid) return res.status(400).json({ error: invalid });
+
+  // 切换前先验证目标库可连接，避免把运行中的系统切到不可用的库
+  let test;
   try {
-    // 切换/重设数据库前先做一次即时备份（当前仅 SQLite 可通过），保证可回退
-    if (getCurrentType() === 'sqlite') {
+    test = await testConnection(cfg);
+  } catch (e) {
+    return res.status(400).json({ error: '目标数据库验证失败: ' + e.message });
+  }
+  if (!test?.success) return res.status(400).json({ error: '目标数据库验证失败: ' + (test?.message || '未知错误') });
+
+  const previousConfig = JSON.parse(JSON.stringify(getConfig()));
+  const previousType = getCurrentType();
+  let backupFile = null;
+  try {
+    // 切换前对当前 SQLite 库做即时备份，保证可回退（外部库由 DBA 用原生工具备份）
+    if (previousType === 'sqlite') {
       try {
-        await backupNow();
+        backupFile = await backupNow();
       } catch (be) {
         return res.status(500).json({ error: '切换前自动备份失败，已中止切换: ' + be.message });
       }
     }
     await applyConfig(cfg);
     const type = getCurrentType();
-    const label = type === 'mysql' ? 'MySQL' : type === 'mssql' ? 'SQL Server' : 'SQLite';
-    res.json({ success: true, message: `已切换到 ${label} 数据库` });
+
+    // 外部关系库（MySQL/SQL Server）切换到空库时补齐表结构，否则所有业务查询都会失败。
+    // Access 为只读适配，不做结构变更。
+    let schemaInit = null;
+    if (type === 'mysql' || type === 'mssql') {
+      try {
+        initSchema(getCurrentDb(), { schemaOnly: true, dbType: type });
+        schemaInit = '已自动校验并补齐表结构';
+      } catch (se) {
+        schemaInit = '表结构自动初始化失败: ' + se.message;
+      }
+    }
+
+    const label = type === 'mysql' ? 'MySQL' : type === 'mssql' ? 'SQL Server' : type === 'access' ? 'Access（只读）' : 'SQLite';
+    res.json({
+      success: true,
+      message: `已切换到 ${label} 数据库${backupFile ? '（切换前已自动备份）' : ''}${schemaInit ? '；' + schemaInit : ''}`,
+      ...(type === 'access' ? { warning: 'Access 为只读模式，仅支持查询与导入，不支持写入。' } : {})
+    });
   } catch (e) {
-    res.status(400).json({ error: e.message });
+    // 切换失败：尝试回滚到原配置，避免系统停留在不可连接状态
+    let rolledBack = false;
+    try {
+      await applyConfig(previousConfig);
+      rolledBack = true;
+    } catch (re) {
+      console.error('[db-switch] 回滚失败:', re.message);
+    }
+    res.status(400).json({
+      error: e.message + (rolledBack ? '；已自动回滚到原数据库配置' : '；自动回滚失败，请检查数据库配置文件')
+    });
   }
 }));
 
@@ -241,13 +377,37 @@ router.post('/db-init-schema', auth, (req, res) => {
 router.post('/backup', auth, ah(async (req, res) => {
   if (req.user.role !== 'admin') return res.status(403).json({ error: '仅管理员可备份系统' });
   const type = getCurrentType();
-  if (type !== 'sqlite') {
-    // 明确拒绝而非假成功：外部数据库请使用对应工具（MySQL: mysqldump / SQL Server: BACKUP DATABASE）
-    return res.status(400).json({ error: `当前数据库类型为 ${type}，本接口仅支持 SQLite 在线备份，请使用对应数据库工具执行备份` });
-  }
   try {
-    const file = await backupNow();
-    res.json({ success: true, message: '备份完成', file: path.basename(file) });
+    if (type === 'sqlite') {
+      const file = await backupNow();
+      return res.json({ success: true, mode: 'sqlite-online', message: '备份完成', file: path.basename(file) });
+    }
+    // 外部数据库：生成逻辑备份（逐表导出为 JSON），使管理员无需改源码或依赖外部工具即可备份。
+    const d = getCurrentDb();
+    const tableNames = ['users', 'assets', 'categories', 'departments', 'suppliers', 'locations',
+      'asset_transfers', 'asset_repairs', 'asset_scraps', 'inventory_tasks', 'system_configs', 'operation_logs'];
+    const dump = { type, exported_at: new Date().toISOString(), tables: {} };
+    const errors = [];
+    for (const t of tableNames) {
+      try {
+        dump.tables[t] = d.prepare(`SELECT * FROM ${t}`).all();
+      } catch (e) {
+        dump.tables[t] = [];
+        errors.push(`${t}: ${e.message}`);
+      }
+    }
+    const stamp = new Date().toISOString().replace(/[:T]/g, '-').slice(0, 19);
+    const backupDir = path.join(__dirname, '../../backups');
+    if (!fs.existsSync(backupDir)) fs.mkdirSync(backupDir, { recursive: true });
+    const file = path.join(backupDir, `logical-${type}-${stamp}.json`);
+    fs.writeFileSync(file, JSON.stringify(dump, null, 2), 'utf8');
+    res.json({
+      success: true,
+      mode: 'logical-json',
+      message: `已导出 ${Object.keys(dump.tables).length} 张表的逻辑备份${errors.length ? '（部分表导出失败）' : ''}`,
+      file: path.basename(file),
+      warnings: errors
+    });
   } catch (e) {
     res.status(500).json({ error: '备份失败: ' + e.message });
   }

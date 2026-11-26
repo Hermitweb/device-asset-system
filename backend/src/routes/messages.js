@@ -86,6 +86,17 @@ router.put('/:id/read', auth, (req, res) => {
   }
 });
 
+// 切换已读状态：管理员可使消息恢复未读，便于重新处理/提醒
+router.put('/:id/unread', auth, requireRole('admin'), (req, res) => {
+  const d = getCurrentDb();
+  try {
+    d.prepare('UPDATE notifications SET is_read = 0 WHERE id = ?').run(req.params.id);
+    res.json({ success: true });
+  } catch (e) {
+    res.status(400).json({ error: e.message });
+  }
+});
+
 router.put('/read-all', auth, (req, res) => {
   const d = getCurrentDb();
   

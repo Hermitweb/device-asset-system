@@ -31,9 +31,9 @@
       <el-descriptions-item label="备注" :span="3">{{ asset.remark }}</el-descriptions-item>
     </el-descriptions>
 
-    <div style="margin-top: 30px" v-if="qrCode">
+    <div style="margin-top:30px" v-if="qrCode">
       <h3>资产二维码</h3>
-      <div style="display: flex; gap: 20px; align-items: center">
+      <div style="display: flex; gap:var(--spacing-lg); align-items: center">
         <img :src="qrCode" class="qrcode-img" />
         <div>
           <p>资产编码: {{ asset.asset_code }}</p>
@@ -45,7 +45,7 @@
   </div>
 </template>
 
-<script setup lang="ts"
+<script setup lang="ts">
 import { ref, onMounted } from 'vue';
 import { useRoute } from 'vue-router';
 import api from '../api';

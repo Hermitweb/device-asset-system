@@ -20,23 +20,23 @@
       </el-alert>
 
       <el-row :gutter="20">
-        <el-col :span="8">
+        <el-col :xs="24" :sm="12" :lg="8">
           <el-card shadow="hover" class="quick-card" @click="openInNewTab">
-            <div class="quick-icon" style="background: #409eff"><el-icon :size="32"><Document /></el-icon></div>
+            <div class="quick-icon" style="background: #5b6fc4"><el-icon :size="32"><Document /></el-icon></div>
             <div class="quick-title">Swagger UI</div>
             <div class="quick-desc">完整的 API 接口文档与在线调试</div>
           </el-card>
         </el-col>
-        <el-col :span="8">
+        <el-col :xs="24" :sm="12" :lg="8">
           <el-card shadow="hover" class="quick-card" @click="fetchSpec">
-            <div class="quick-icon" style="background: #67c23a"><el-icon :size="32"><Setting /></el-icon></div>
+            <div class="quick-icon" style="background: #4a9d8f"><el-icon :size="32"><Setting /></el-icon></div>
             <div class="quick-title">OpenAPI Spec</div>
             <div class="quick-desc">查看原始 OpenAPI 3.0 规范</div>
           </el-card>
         </el-col>
-        <el-col :span="8">
+        <el-col :xs="24" :sm="12" :lg="8">
           <el-card shadow="hover" class="quick-card" @click="copyCurl">
-            <div class="quick-icon" style="background: #e6a23c"><el-icon :size="32"><CopyDocument /></el-icon></div>
+            <div class="quick-icon" style="background: #b07d4a"><el-icon :size="32"><CopyDocument /></el-icon></div>
             <div class="quick-title">cURL 示例</div>
             <div class="quick-desc">复制常用接口的 cURL 示例命令</div>
           </el-card>
@@ -64,7 +64,7 @@
   </div>
 </template>
 
-<script setup lang="ts"
+<script setup lang="ts">
 import { ref, onMounted } from 'vue';
 import { ElMessage } from 'element-plus';
 import { Document, Setting, CopyDocument, TopRight } from '@element-plus/icons-vue';
@@ -153,7 +153,22 @@ onMounted(loadSpec);
 <style scoped>
 .quick-card { cursor: pointer; transition: all .2s; text-align: center; }
 .quick-card:hover { transform: translateY(-4px); box-shadow: 0 4px 16px rgba(0,0,0,.1); }
-.quick-icon { display: inline-flex; align-items: center; justify-content: center; width: 60px; height: 60px; border-radius: 12px; color: #fff; margin-bottom: 10px; }
-.quick-title { font-weight: bold; font-size: 16px; margin-bottom: 5px; }
-.quick-desc { color: #909399; font-size: 13px; }
+.quick-icon { display: inline-flex; align-items: center; justify-content: center; width: 60px; height: 60px; border-radius: 12px; color: var(--color-white); margin-bottom:var(--spacing-1_25); }
+.quick-title { font-weight: bold; font-size: var(--font-size-lg); margin-bottom:5px; }
+.quick-desc { color: var(--text-secondary); font-size: var(--font-size-sm); }
 </style>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

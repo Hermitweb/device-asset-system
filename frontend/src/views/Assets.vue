@@ -10,10 +10,10 @@
 
     <div class="search-bar">
       <el-input v-model="filters.keyword" placeholder="搜索资产名称/编码" style="width: 250px" clearable />
-      <el-select v-model="filters.category_id" placeholder="资产类别" clearable style="width: 150px">
+      <el-select v-model="filters.category_id" placeholder="资产类别" clearable filterable style="width: 150px">
         <el-option v-for="c in categories" :key="c.id" :label="c.name" :value="c.id" />
       </el-select>
-      <el-select v-model="filters.department_id" placeholder="使用部门" clearable style="width: 150px">
+      <el-select v-model="filters.department_id" placeholder="使用部门" clearable filterable style="width: 150px">
         <el-option v-for="d in departments" :key="d.id" :label="d.name" :value="d.id" />
       </el-select>
       <el-select v-model="filters.status" placeholder="资产状态" clearable style="width: 130px">
@@ -92,7 +92,7 @@
       />
     </div>
 
-    <el-dialog v-model="showExportDialog" title="导出资产清单" width="600px">
+    <el-dialog v-model="showExportDialog" title="导出资产清单" width="var(--dialog-w-md)">
       <div class="export-info">
         <el-descriptions :column="2" border size="small">
           <el-descriptions-item label="导出数量">{{ total }} 条记录</el-descriptions-item>
@@ -114,7 +114,6 @@
             :key="f.key"
             :value="f.key"
             :label="f.label"
-            :disabled="f.key === 'asset_code'"
           />
         </el-checkbox-group>
         <div v-if="selectedFields.length === 0" class="fields-empty">
@@ -125,13 +124,13 @@
       </div>
       <template #footer>
         <el-button @click="showExportDialog = false">取消</el-button>
-        <el-button type="primary" @click="doExport" :disabled="selectedFields.length === 0">
+        <el-button type="primary" @click="doExport">
           确认导出
         </el-button>
       </template>
     </el-dialog>
 
-    <el-dialog v-model="showTagDialog" title="标签管理" width="400px">
+    <el-dialog v-model="showTagDialog" title="标签管理" width="var(--dialog-w-sm)">
       <div class="tag-dialog">
         <div class="tag-section">
           <h4>现有标签</h4>
@@ -173,7 +172,7 @@
   </div>
 </template>
 
-<script setup lang="ts"
+<script setup lang="ts">
 import { ref, reactive, computed, onMounted } from 'vue';
 import { useRouter } from 'vue-router';
 import { ElMessage, ElMessageBox } from 'element-plus';
@@ -259,7 +258,7 @@ const clearSelection = () => {
 const handleBatchStatus = async (status) => {
   if (!status || selectedIds.value.length === 0) return;
   try {
-    await ElMessageBox.confirm(`确定将 ${selectedIds.value.length} 个资产的状态修改为"${statusText(status)}"吗？`, '提示', { type: 'warning' });
+    await ElMessageBox.confirm(`确定将 ${selectedIds.value.length} 个资产的状态修改为「${statusText(status)}」吗？`, '批量修改状态', { type: 'warning', confirmButtonText: '确认修改' });
     const res = await api.post('/batch/assets/status', { asset_ids: selectedIds.value, status });
     ElMessage.success(res.message || '批量更新成功');
     loadData();
@@ -271,7 +270,7 @@ const handleBatchDepartment = async (deptId) => {
   if (!deptId || selectedIds.value.length === 0) return;
   const dept = departments.value.find(d => d.id === deptId);
   try {
-    await ElMessageBox.confirm(`确定将 ${selectedIds.value.length} 个资产的部门修改为"${dept?.name}"吗？`, '提示', { type: 'warning' });
+    await ElMessageBox.confirm(`确定将 ${selectedIds.value.length} 个资产的部门修改为「${dept?.name}」吗？`, '批量修改部门', { type: 'warning', confirmButtonText: '确认修改' });
     const res = await api.post('/batch/assets/department', { asset_ids: selectedIds.value, department_id: deptId });
     ElMessage.success(res.message || '批量更新成功');
     loadData();
@@ -282,7 +281,7 @@ const handleBatchDepartment = async (deptId) => {
 const handleBatchDelete = async () => {
   if (selectedIds.value.length === 0) return;
   try {
-    await ElMessageBox.confirm(`确定删除选中的 ${selectedIds.value.length} 个资产吗？此操作不可恢复！`, '警告', { type: 'error' });
+    await ElMessageBox.confirm(`确定删除选中的 ${selectedIds.value.length} 个资产吗？此操作不可恢复！`, '批量删除资产', { type: 'error', confirmButtonText: '删除', confirmButtonClass: 'el-button--danger' });
     const res = await api.post('/batch/assets/delete', { asset_ids: selectedIds.value });
     ElMessage.success(res.message || '批量删除成功');
     loadData();
@@ -334,7 +333,7 @@ const applyTags = async () => {
 
 const handleDelete = async (row) => {
   try {
-    await ElMessageBox.confirm(`确定删除资产「${row.name}」吗？`, '提示', { type: 'warning' });
+    await ElMessageBox.confirm(`确定删除资产「${row.name}」吗？此操作不可恢复。`, '删除资产', { type: 'error', confirmButtonText: '删除', confirmButtonClass: 'el-button--danger' });
     await api.delete(`/assets/${row.id}`);
     ElMessage.success('删除成功');
     loadData();
@@ -370,6 +369,10 @@ const resetFields = () => {
 };
 
 const doExport = () => {
+  if (selectedFields.value.length === 0) {
+    ElMessage.warning('请至少选择一个导出字段');
+    return;
+  }
   const params = new URLSearchParams();
   params.set('fields', selectedFields.value.join(','));
   if (filters.keyword) params.set('keyword', filters.keyword);
@@ -403,81 +406,81 @@ onMounted(() => { loadMaster(); loadData(); loadTags(); });
 
 <style scoped>
 .batch-bar {
-  background: #ecf5ff;
-  border: 1px solid #d9ecff;
+  background: var(--primary-color-light);
+  border: 1px solid var(--border-color-primary-tint);
   border-radius: 4px;
-  padding: 12px 16px;
-  margin-bottom: 16px;
+  padding:var(--spacing-1_5) var(--spacing-md);
+  margin-bottom:var(--spacing-md);
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap:var(--spacing-1_5);
   flex-wrap: wrap;
 }
 
 .batch-info strong {
-  color: #409eff;
-  font-size: 16px;
+  color: var(--primary-color);
+  font-size: var(--font-size-lg);
 }
 
 .export-info {
-  margin-bottom: 16px;
+  margin-bottom:var(--spacing-md);
 }
 
 .export-fields {
-  margin: 16px 0;
+  margin:var(--spacing-md) 0 0;
 }
 
 .fields-header {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: 12px;
-  padding-bottom: 8px;
-  border-bottom: 1px solid #ebeef5;
+  margin-bottom:var(--spacing-1_5);
+  padding-bottom:var(--spacing-sm);
+  border-bottom: 1px solid var(--border-color-lighter);
 }
 
 .fields-header span {
-  font-size: 14px;
+  font-size: var(--font-size-base);
   font-weight: 600;
-  color: #303133;
+  color: var(--text-primary);
 }
 
 .fields-grid {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  gap: 8px 16px;
-  padding: 12px;
-  background: #f5f7fa;
+  gap:var(--spacing-sm) var(--spacing-md);
+  padding:var(--spacing-1_5);
+  background: var(--bg-color-base);
   border-radius: 4px;
-  border: 1px solid #ebeef5;
+  border: 1px solid var(--border-color-lighter);
 }
 
 .fields-grid :deep(.el-checkbox) {
-  margin-right: 0;
+  margin-right:0;
 }
 
 .fields-empty {
-  margin-top: 12px;
+  margin-top:15px;
 }
 
 .tag-dialog {
-  padding: 12px 0;
+  padding:var(--spacing-1_5) 0 0;
 }
 
 .tag-section {
-  margin-bottom: 16px;
+  margin-bottom:var(--spacing-md);
 }
 
 .tag-section h4 {
-  margin: 0 0 8px;
-  font-size: 14px;
-  color: #606266;
+  margin:0 0 var(--spacing-sm);
+  font-size: var(--font-size-base);
+  color: var(--text-regular);
 }
 
 .tags-list {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap:var(--spacing-sm);
 }
 
 .tag-item {
@@ -492,11 +495,26 @@ onMounted(() => { loadMaster(); loadData(); loadTags(); });
 
 .tag-input {
   display: flex;
-  gap: 8px;
+  gap:var(--spacing-sm);
 }
 
 .no-tags {
-  color: #c0c4cc;
-  font-size: 13px;
+  color: var(--text-placeholder);
+  font-size: var(--font-size-sm);
 }
 </style>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

@@ -3,6 +3,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import Database from 'better-sqlite3';
+import { getConfig } from './configCenter.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -10,7 +11,8 @@ const __dirname = path.dirname(__filename);
 const DATA_DIR = path.join(__dirname, '../data');
 const BACKUP_DIR = path.join(__dirname, '../backups');
 const DB_FILE = path.join(DATA_DIR, 'asset.db');
-const KEEP = parseInt(process.env.BACKUP_KEEP || '14', 10);
+// 保留份数在每次清理时读取运行配置（重启后生效），避免写死在模块加载期
+const getKeep = () => getConfig('backup.keep');
 
 function ensureDir() {
   if (!fs.existsSync(BACKUP_DIR)) fs.mkdirSync(BACKUP_DIR, { recursive: true });
@@ -52,7 +54,8 @@ function pruneOld() {
   const files = fs.readdirSync(BACKUP_DIR)
     .filter((f) => f.startsWith('asset-') && f.endsWith('.db'))
     .sort();
-  while (files.length > KEEP) {
+  const keep = getKeep();
+  while (files.length > keep) {
     const oldest = files.shift();
     try { fs.unlinkSync(path.join(BACKUP_DIR, oldest)); } catch {}
     console.log(`[backup] 清理过期备份: ${oldest}`);
@@ -79,7 +82,8 @@ export function startBackupScheduler() {
         lastRunDate = todayStamp();
         return;
       }
-      if (hour === 2 && lastRunDate !== todayStamp() && fs.existsSync(DB_FILE)) {
+      const backupHour = getConfig('backup.hour');
+      if (hour === backupHour && lastRunDate !== todayStamp() && fs.existsSync(DB_FILE)) {
         backupNow().then(() => { lastRunDate = todayStamp(); })
           .catch((e) => console.error('[backup] 定时备份失败:', e.message));
       }
@@ -89,5 +93,5 @@ export function startBackupScheduler() {
   };
   check();
   setInterval(check, 30 * 60 * 1000).unref();
-  console.log(`[backup] 定时备份已启动（每日 02:00，保留最近 ${KEEP} 份）`);
+  console.log(`[backup] 定时备份已启动（每日 ${String(getConfig('backup.hour')).padStart(2, '0')}:00，保留最近 ${getKeep()} 份）`);
 }

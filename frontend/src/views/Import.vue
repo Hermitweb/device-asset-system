@@ -5,26 +5,27 @@
     </div>
 
     <el-row :gutter="20">
-      <el-col :span="16">
+      <el-col :xs="24" :lg="16">
         <div class="card">
           <h3 class="card-title">Excel 数据导入</h3>
           <p style="color: #909399; margin-bottom: 20px">
             支持导入 Excel 格式的资产数据。请先下载模板，按照模板格式填写后上传。
           </p>
 
-          <el-alert type="info" :closable="false" show-icon style="margin-bottom: 20px">
-            <template #title>
-              <strong>导入说明：</strong>
-            </template>
-            <ul style="margin: 10px 0 0; padding-left: 20px; color: #606266">
+          <div class="import-guide">
+            <div class="guide-heading">
+              <el-icon :size="18"><InfoFilled /></el-icon>
+              <strong>导入说明</strong>
+            </div>
+            <ul class="guide-list">
               <li>资产编码为必填项，且必须唯一</li>
               <li>类别、部门、存放地点需与系统已有数据匹配</li>
               <li>状态可选：正常使用、闲置、维修中、已报废</li>
               <li>日期格式：YYYY-MM-DD（如 2024-01-15）</li>
             </ul>
-          </el-alert>
+          </div>
 
-          <div style="margin-bottom: 20px" class="template-actions">
+          <div class="template-actions">
             <el-button type="primary" @click="downloadTemplate"><el-icon><Download /></el-icon> 下载导入模板</el-button>
             <el-button @click="viewTemplateFields"><el-icon><View /></el-icon> 查看字段说明</el-button>
           </div>
@@ -84,7 +85,7 @@
 
             <div style="margin-top: 15px; text-align: right">
               <el-button @click="resetPreview">取消</el-button>
-              <el-button type="primary" :loading="importing" @click="confirmImport" :disabled="validCount === 0">
+              <el-button type="primary" :loading="importing" @click="confirmImport">
                 确认导入 ({{ validCount }} 条)
               </el-button>
             </div>
@@ -92,7 +93,7 @@
         </div>
       </el-col>
 
-      <el-col :span="8">
+      <el-col :xs="24" :lg="8">
         <div class="card">
           <h3 class="card-title">最近导入记录</h3>
           <el-empty v-if="importHistory.length === 0" description="暂无导入记录" />
@@ -129,7 +130,7 @@
       </el-col>
     </el-row>
 
-    <el-dialog v-model="showFieldDialog" title="导入字段详细说明" width="700px">
+    <el-dialog v-model="showFieldDialog" title="导入字段详细说明" width="var(--dialog-w-lg)">
       <el-table :data="fieldDescriptions" stripe>
         <el-table-column prop="field" label="字段名" width="150" />
         <el-table-column prop="required" label="必填" width="80">
@@ -140,14 +141,17 @@
         <el-table-column prop="description" label="说明" show-overflow-tooltip />
         <el-table-column prop="example" label="示例" width="150" />
       </el-table>
+      <template #footer>
+        <el-button type="primary" @click="showFieldDialog = false">关闭</el-button>
+      </template>
     </el-dialog>
   </div>
 </template>
 
-<script setup lang="ts"
-import { ref, computed } from 'vue';
+<script setup lang="ts">
+import { ref, computed, onMounted } from 'vue';
 import { ElMessage } from 'element-plus';
-import { UploadFilled, Download, View } from '@element-plus/icons-vue';
+import { UploadFilled, Download, View, InfoFilled } from '@element-plus/icons-vue';
 import { parseSheetRows } from '../utils/excel';
 import api from '../api';
 
@@ -197,8 +201,22 @@ const errors = computed(() => {
   return list;
 });
 
-const validCount = computed(() => preview.value.length - errors.value.length);
-const invalidCount = computed(() => errors.value.length);
+// 按「有错误的行数」统计：同一行可能同时报多个字段错误，
+// 若按错误条目数相减会出现「共 1 条 / 格式错误 2 条 / 解析成功 -1 条」。
+const invalidRowCount = computed(() => new Set(errors.value.map((e) => e.row)).size);
+const validCount = computed(() => preview.value.length - invalidRowCount.value);
+const invalidCount = computed(() => invalidRowCount.value);
+
+// 导入记录持久化：此前只存在前端内存，刷新页面即显示「暂无导入记录」
+const loadImportHistory = async () => {
+  try {
+    const res = await api.get('/data/import-history');
+    importHistory.value = res?.list || [];
+  } catch {
+    importHistory.value = [];
+  }
+};
+onMounted(loadImportHistory);
 
 const downloadTemplate = () => {
   // 浏览器导航会自动携带 HttpOnly Cookie，无需在 URL 中拼接 token
@@ -217,8 +235,28 @@ const handleFileChange = async (file) => {
       ElMessage.warning('文件为空');
       return;
     }
+    // 官方模板列名（资产类别/使用部门/资产状态/开始使用日期/地点…）与页面
+    // 「导入字段说明」列名（类别/部门/状态/购置日期/存放地点…）是两套写法。
+    // 这里补齐规范列名供前端校验使用，同时保留原列供后端解析，两种表头都能导入。
+    const ALIASES: Record<string, string[]> = {
+      '类别': ['资产类别', '类别'],
+      '部门': ['使用部门', '部门'],
+      '状态': ['资产状态', '状态'],
+      '购置日期': ['开始使用日期', '购置日期'],
+      '存放地点': ['地点', '存放地点'],
+      '单位': ['计量单位', '单位'],
+      '数量': ['账存数', '数量']
+    };
+    const rawColumns = Object.keys(json[0]);
+    json.forEach((row: any) => {
+      for (const [canonical, aliases] of Object.entries(ALIASES)) {
+        if (row[canonical] !== undefined && row[canonical] !== '') continue;
+        const hit = aliases.find((a) => row[a] !== undefined && row[a] !== '');
+        if (hit) row[canonical] = row[hit];
+      }
+    });
     preview.value = json;
-    columns.value = Object.keys(json[0]);
+    columns.value = rawColumns;
     ElMessage.success(`解析成功，共 ${json.length} 条数据，${validCount.value} 条有效，${invalidCount.value} 条格式错误`);
   } catch (e) {
     ElMessage.error('文件解析失败，请确认是有效的 xlsx/xls 文件');
@@ -231,7 +269,10 @@ const resetPreview = () => {
 };
 
 const confirmImport = async () => {
-  if (validCount.value === 0) return;
+  if (validCount.value === 0) {
+    ElMessage.warning('没有有效数据可导入，请检查文件格式或修正错误行');
+    return;
+  }
   importing.value = true;
 
   try {
@@ -259,6 +300,8 @@ const confirmImport = async () => {
     ElMessage.success(
       `导入成功：新增 ${inserted} 条，更新 ${updated} 条，跳过 ${skippedCount} 条`
     );
+    // 从后端重新拉取持久化的导入记录，替换本地即时占位
+    await loadImportHistory();
     resetPreview();
   } catch (e) {
     importHistory.value.unshift({
@@ -276,39 +319,79 @@ const confirmImport = async () => {
 
 <style scoped>
 .card-title { 
-  margin: 0 0 15px; 
-  font-size: 16px; 
-  color: #303133; 
+  margin:0 0 15px; 
+  font-size: var(--font-size-lg); 
+  color: var(--text-primary); 
 }
 
+.import-guide {
+  background: var(--bg-color-base);
+  border-radius: var(--radius-md);
+  padding: var(--spacing-md) var(--spacing-lg);
+  margin-bottom: var(--spacing-lg);
+}
+.guide-heading {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-sm);
+  font-size: var(--font-size-base);
+  color: var(--text-primary);
+}
+.guide-heading .el-icon {
+  color: var(--primary-color);
+}
+.guide-list {
+  list-style: none;
+  margin: var(--spacing-sm) 0 0;
+  padding: 0;
+  color: var(--text-regular);
+  font-size: var(--font-size-sm);
+}
+.guide-list li {
+  position: relative;
+  padding-left: var(--spacing-lg);
+  line-height: var(--line-height-base);
+  margin-bottom: var(--spacing-xs);
+}
+.guide-list li::before {
+  content: '';
+  position: absolute;
+  left: 4px;
+  top: 9px;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--text-placeholder);
+}
 .template-actions {
   display: flex;
-  gap: 12px;
+  gap: var(--spacing-md);
+  margin-bottom: var(--spacing-lg);
 }
 
 .import-options {
-  padding: 12px;
-  background: #f5f7fa;
+  padding:var(--spacing-1_5);
+  background: var(--bg-color-base);
   border-radius: 4px;
-  margin-bottom: 16px;
+  margin-bottom:var(--spacing-lg);
 }
 
 .preview-info {
   display: flex;
-  gap: 12px;
-  margin-top: 12px;
+  gap:var(--spacing-1_5);
+  margin-top:var(--spacing-lg);
 }
 
 .errors-list {
-  margin-top: 12px;
+  margin-top:var(--spacing-md);
 }
 
 .error-item {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 4px 0;
-  font-size: 13px;
+  gap:var(--spacing-sm);
+  padding:var(--spacing-xs) 0 0;
+  font-size: var(--font-size-sm);
 }
 
 .history-list {
@@ -317,8 +400,8 @@ const confirmImport = async () => {
 }
 
 .history-item {
-  padding: 10px 0;
-  border-bottom: 1px solid #ebeef5;
+  padding:var(--spacing-1_25) 0;
+  border-bottom: 1px solid var(--border-color-lighter);
 }
 
 .history-item:last-child {
@@ -328,17 +411,17 @@ const confirmImport = async () => {
 .history-info {
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin-bottom: 4px;
+  gap:var(--spacing-sm);
+  margin-bottom:var(--spacing-lg);
 }
 
 .history-count {
   font-weight: 500;
-  color: #303133;
+  color: var(--text-primary);
 }
 
 .history-time {
-  font-size: 12px;
-  color: #909399;
+  font-size: var(--font-size-xs);
+  color: var(--text-secondary);
 }
 </style>

@@ -1,6 +1,6 @@
 {
   "name": "device-asset-backend",
-  "version": "1.0.2",
+  "version": "1.3.1",
   "description": "设备资产管理系统后端服务",
   "main": "src/index.js",
   "type": "module",

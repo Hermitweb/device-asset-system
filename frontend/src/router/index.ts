@@ -35,7 +35,9 @@ const routes: RouteRecordRaw[] = [
       { path: 'logs', name: 'Logs', component: () => import('../views/Logs.vue'), meta: { title: '操作日志', permission: 'logs:view' as PermissionCode } },
       { path: 'settings', name: 'Settings', component: () => import('../views/SystemSettings.vue'), meta: { title: '系统设置', requiresAdmin: true } },
       { path: 'monitoring', name: 'Monitoring', component: () => import('../views/Monitoring.vue'), meta: { title: '系统监控', permission: 'monitoring:view' as PermissionCode } },
-      { path: 'api-docs', name: 'ApiDocs', component: () => import('../views/ApiDocs.vue'), meta: { title: 'API 文档', requiresAdmin: true } }
+      { path: 'api-docs', name: 'ApiDocs', component: () => import('../views/ApiDocs.vue'), meta: { title: 'API 文档', requiresAdmin: true } },
+      { path: 'trash', name: 'Trash', component: () => import('../views/Trash.vue'), meta: { title: '回收站', requiresAdmin: true } },
+      { path: 'messages', name: 'Messages', component: () => import('../views/Messages.vue'), meta: { title: '消息中心' } }
     ]
   },
   // 扫码入口：二维码内容为 /asset/<资产编码>，未登录时由下方 guard 跳转登录并带 redirect

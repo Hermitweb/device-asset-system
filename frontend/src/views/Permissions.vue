@@ -23,7 +23,7 @@
               </div>
               <div class="role-meta">
                 <el-tag size="small" type="info">{{ key }}</el-tag>
-                <span class="perm-count">{{ (role.permissions || []).length }} 项权限</span>
+                <span class="perm-count">{{ (role.permissions || []).includes('*') ? '全部权限' : (role.permissions || []).length + ' 项权限' }}</span>
               </div>
             </div>
           </div>
@@ -38,16 +38,16 @@
 
             <el-form label-position="top" style="margin-top: 10px">
               <el-form-item label="角色名称">
-                <el-input v-model="currentRole.name" :disabled="isSystemRole" />
+                <el-input v-model="currentRole.name" />
               </el-form-item>
               <el-form-item label="角色描述">
-                <el-input v-model="currentRole.description" type="textarea" :rows="2" :disabled="isSystemRole" />
+                <el-input v-model="currentRole.description" type="textarea" :rows="2" />
               </el-form-item>
             </el-form>
 
             <el-divider content-position="left">权限配置</el-divider>
-            <el-row :gutter="10">
-              <el-col :span="8" v-for="group in permissionGroups" :key="group.group">
+            <el-row :gutter="12" class="perm-group-row">
+              <el-col :xs="24" :sm="12" :lg="8" :xl="6" v-for="group in permissionGroups" :key="group.group">
                 <el-card shadow="never" class="perm-group" style="margin-bottom: 12px">
                   <template #header>
                     <div class="perm-group-header">
@@ -55,12 +55,11 @@
                       <el-checkbox
                         :model-value="isGroupAllSelected(group)"
                         :indeterminate="isGroupPartiallySelected(group)"
-                        :disabled="isSystemRole"
                         @change="toggleGroup(group, $event)"
                       >全选</el-checkbox>
                     </div>
                   </template>
-                  <el-checkbox-group v-model="currentRole.permissions" :disabled="isSystemRole">
+                  <el-checkbox-group v-model="currentRole.permissions">
                     <el-checkbox v-for="item in group.items" :key="item.key" :value="item.key" :label="item.key">
                       {{ item.label }}
                     </el-checkbox>
@@ -70,9 +69,9 @@
             </el-row>
 
             <div style="margin-top: 20px; text-align: right">
-              <el-button @click="loadData">重置</el-button>
-              <el-button type="danger" @click="deleteRole" :disabled="isSystemRole">删除角色</el-button>
-              <el-button type="primary" @click="saveRole" :disabled="isSystemRole">保存</el-button>
+              <el-button @click="loadData">重置/取消</el-button>
+              <el-button type="danger" @click="deleteRole">删除角色</el-button>
+              <el-button type="primary" @click="saveRole">保存</el-button>
             </div>
           </div>
           <el-empty v-else description="请从左侧选择一个角色" />
@@ -80,7 +79,7 @@
       </el-row>
     </div>
 
-    <el-dialog v-model="createRoleDialog" title="新建角色" width="450px">
+    <el-dialog v-model="createRoleDialog" title="新建角色" width="var(--dialog-w-sm)">
       <el-form :model="newRole" label-width="100px">
         <el-form-item label="角色标识">
           <el-input v-model="newRole.key" placeholder="英文标识，如 auditor" />
@@ -100,7 +99,7 @@
   </div>
 </template>
 
-<script setup lang="ts"
+<script setup lang="ts">
 import { ref, reactive, computed, onMounted } from 'vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import api from '../api';
@@ -113,10 +112,7 @@ const currentRoleKey = ref('');
 const createRoleDialog = ref(false);
 const newRole = reactive({ key: '', name: '', description: '' });
 
-const SYSTEM_ROLES = ['admin', 'manager', 'operator', 'viewer'];
-
 const currentRole = computed(() => roleList.value[currentRoleKey.value] || { name: '', description: '', permissions: [] });
-const isSystemRole = computed(() => SYSTEM_ROLES.includes(currentRoleKey.value));
 
 const loadData = async () => {
   try {
@@ -171,7 +167,7 @@ const saveRole = async () => {
 
 const deleteRole = async () => {
   try {
-    await ElMessageBox.confirm(`确定删除角色"${currentRole.value.name}"？`, '提示', { type: 'warning' });
+    await ElMessageBox.confirm(`确定删除角色「${currentRole.value.name}」？该角色下的用户将失去对应权限，且操作不可恢复。`, '删除角色', { type: 'error', confirmButtonText: '删除', confirmButtonClass: 'el-button--danger' });
     await api.delete(`/permissions/roles/${currentRoleKey.value}`);
     ElMessage.success('删除成功');
     delete roleList.value[currentRoleKey.value];
@@ -215,13 +211,44 @@ onMounted(loadData);
 
 <style scoped>
 .role-list { max-height: 560px; overflow-y: auto; }
-.section-title { font-weight: bold; font-size: 15px; margin-bottom: 12px; padding-bottom: 8px; border-bottom: 1px solid #ebeef5; }
-.role-item { padding: 12px; border: 1px solid #ebeef5; border-radius: 6px; margin-bottom: 8px; cursor: pointer; transition: all .2s; }
-.role-item:hover { border-color: #409eff; background: #ecf5ff; }
-.role-item.active { border-color: #409eff; background: #ecf5ff; box-shadow: 0 2px 6px rgba(64,158,255,.2); }
-.role-name { display: flex; align-items: center; gap: 8px; font-weight: 500; }
-.role-meta { display: flex; justify-content: space-between; align-items: center; margin-top: 6px; font-size: 12px; color: #909399; }
-.perm-count { color: #409eff; }
+.section-title { font-weight: bold; font-size: var(--font-size-md); margin-bottom:var(--spacing-1_5); padding-bottom:var(--spacing-sm); border-bottom: 1px solid var(--border-color-lighter); }
+.role-item { padding:var(--spacing-1_5); border: 1px solid var(--border-color-lighter); border-radius: 6px; margin-bottom:var(--spacing-1_5); cursor: pointer; transition: all .2s; }
+.role-item:hover { border-color: var(--primary-color); background: var(--primary-color-light); }
+.role-item.active { border-color: var(--primary-color); background: var(--primary-color-light); box-shadow: 0 2px 6px rgba(64,158,255,.2); }
+.role-name { display: flex; align-items: center; gap:var(--spacing-sm); font-weight: 500; }
+.role-meta { display: flex; justify-content: space-between; align-items: center; margin-top:var(--spacing-0_75); font-size: var(--font-size-xs); color: var(--text-secondary); }
+.perm-count { color: var(--primary-color); }
 .perm-group-header { display: flex; justify-content: space-between; align-items: center; }
-.role-desc { color: #606266; font-size: 13px; }
+.role-desc { color: var(--text-regular); font-size: var(--font-size-sm); }
 </style>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

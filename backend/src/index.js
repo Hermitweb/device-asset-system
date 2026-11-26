@@ -7,6 +7,7 @@ import fs from 'fs';
 import db from './db.js';
 import { getCurrentType } from './dbManager.js';
 import { initSchema } from './init.js';
+import { getConfig, seedConfigs } from './configCenter.js';
 import authRouter from './routes/auth.js';
 import masterRouter from './routes/master.js';
 import departmentsRouter from './routes/departments.js';
@@ -20,6 +21,7 @@ import reportsRouter from './routes/reports.js';
 import monitoringRouter from './routes/monitoring.js';
 import messagesRouter from './routes/messages.js';
 import permissionsRouter from './routes/permissions.js';
+import runtimeConfigRouter from './routes/runtimeConfig.js';
 import docsRouter from './routes/docs.js';
 import { auth, parseCookies } from './routes/auth.js';
 import rateLimit from 'express-rate-limit';
@@ -29,13 +31,18 @@ import { startBackupScheduler } from './backup.js';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
+// 初始化表结构后，将运行时配置种子写入 system_configs（幂等）。
+// 之后端口/CORS/限流等均以配置中心为准，部署后无需再改源码或 .env。
+initSchema(db, { dbType: getCurrentType() || 'sqlite' });
+try { seedConfigs(); } catch (e) { console.warn('[configCenter] 配置种子写入失败:', e.message); }
+
 const app = express();
-// 反向代理（Nginx 等）部署时设置环境变量 TRUST_PROXY=true，
+// 反向代理（Nginx 等）部署时开启「信任反向代理」，
 // 使限流与安全日志按 X-Forwarded-For 的真实客户端 IP 生效（否则全站共享代理 IP 的限流额度，正常用户会被误锁）
-if (process.env.TRUST_PROXY === 'true') {
+if (getConfig('server.trustProxy')) {
   app.set('trust proxy', 1);
 }
-const PORT = process.env.PORT || 3000;
+const PORT = getConfig('server.port');
 const NODE_ENV = process.env.NODE_ENV || 'development';
 const LOG_DIR = path.join(__dirname, '../logs');
 
@@ -60,8 +67,6 @@ process.on('unhandledRejection', (reason, promise) => {
   writeLog('error', `Unhandled Rejection: ${reason}`);
 });
 
-initSchema(db, { dbType: getCurrentType() || 'sqlite' });
-
 const uploadDir = path.join(__dirname, '../uploads');
 if (!fs.existsSync(uploadDir)) {
   fs.mkdirSync(uploadDir, { recursive: true });
@@ -69,10 +74,11 @@ if (!fs.existsSync(uploadDir)) {
 
 const corsOptions = {
   origin: function (origin, callback) {
-    const allowedOrigins = process.env.CORS_ORIGINS 
-      ? process.env.CORS_ORIGINS.split(',').map(s => s.trim())
+    const configured = getConfig('cors.origins');
+    const allowedOrigins = configured
+      ? configured.split(',').map(s => s.trim()).filter(Boolean)
       : ['http://localhost:5173', 'http://localhost:5174', 'http://localhost:3000'];
-    
+
     if (!origin || allowedOrigins.indexOf(origin) !== -1 || NODE_ENV === 'development') {
       callback(null, true);
     } else {
@@ -121,7 +127,7 @@ app.get('/favicon.ico', (req, res) => res.sendFile(path.join(__dirname, '../publ
 
 const apiLimiter = rateLimit({
   windowMs: 60 * 1000,
-  max: parseInt(process.env.API_RATE_LIMIT || '300'),
+  max: getConfig('api.rateLimit'),
   standardHeaders: true,
   legacyHeaders: false,
 });
@@ -160,6 +166,7 @@ app.use('/api/reports', reportsRouter);
 app.use('/api/monitoring', monitoringRouter);
 app.use('/api/messages', messagesRouter);
 app.use('/api/permissions', permissionsRouter);
+app.use('/api/runtime-config', runtimeConfigRouter);
 app.use('/api/docs', docsRouter);
 
 app.get('/api/health', (req, res) => {
@@ -171,7 +178,15 @@ app.get('/api/health', (req, res) => {
     time: new Date().toISOString(),
     uptime: process.uptime(),
     environment: NODE_ENV,
-    version: process.env.npm_package_version || 'v1.0.0',
+    version: (() => {
+      const override = getConfig('display.version');
+      if (override) return override;
+      try {
+        return 'v' + JSON.parse(fs.readFileSync(path.join(__dirname, '../package.json'), 'utf8')).version;
+      } catch {
+        return process.env.npm_package_version || 'v1.3.1';
+      }
+    })(),
     db: { type: getCurrentType() || 'sqlite', ok: dbOk },
     memory: { rssMB: Math.round(mem.rss / 1048576), heapUsedMB: Math.round(mem.heapUsed / 1048576) },
     metrics: { requests: metrics.requests, errors4xx: metrics.errors4xx, errors5xx: metrics.errors5xx }
@@ -228,12 +243,12 @@ const server = app.listen(PORT, () => {
   if (NODE_ENV !== 'production') {
     console.warn('[安全提示] 当前为开发模式，错误信息可能向客户端泄露堆栈。生产部署请设置 NODE_ENV=production。');
   }
-  if (NODE_ENV === 'production' && !process.env.CORS_ORIGINS) {
-    console.warn('[安全提示] 生产环境未配置 CORS_ORIGINS，将回退到内置白名单；如需放宽请显式设置以逗号分隔的允许源。');
+  if (NODE_ENV === 'production' && !getConfig('cors.origins')) {
+    console.warn('[安全提示] 生产环境未配置 CORS 允许来源，将回退到内置白名单；可在「系统设置 > 运行配置」中修改（重启生效）。');
   }
   const dbType = getCurrentType() || 'sqlite';
   if (dbType !== 'sqlite') {
-    console.error(`\n[数据库不兼容] 当前数据库类型为 "${dbType}"。本系统后端仅对 SQLite 做了完整适配（MySQL/SQL Server/Access 为实验性、功能不完整）。\n  如需切换，请修改 backend/.env 的 DB_TYPE=sqlite 并重启；前端数据库切换界面也已禁用非 SQLite 选项。`);
+    console.warn(`\n[数据库提示] 当前数据库类型为 "${dbType}"。MySQL/SQL Server 为实验性适配，Access 为只读；可在「系统设置 > 数据库连接」中切换回 SQLite。`);
   }
   console.warn('[安全提示] 默认管理员账号 admin/admin123 已启用强制改密，请首次登录后立即修改密码。');
 

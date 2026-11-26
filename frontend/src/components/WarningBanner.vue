@@ -11,7 +11,7 @@
         <span class="warning-text">点击查看详情</span>
       </template>
     </el-alert>
-    <el-dialog v-model="showDialog" title="资产预警通知" width="720px" @close="onDialogClose">
+    <el-dialog v-model="showDialog" title="资产预警通知" width="var(--dialog-w-lg)" @close="onDialogClose">
       <div class="warning-summary">
         <el-tag type="danger" size="large" class="mr-2">高: {{ highCount }}</el-tag>
         <el-tag type="warning" size="large" class="mr-2">中: {{ mediumCount }}</el-tag>
@@ -52,7 +52,7 @@
   </div>
 </template>
 
-<script setup lang="ts"
+<script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted } from 'vue';
 import { useRouter } from 'vue-router';
 import { ElMessage, ElMessageBox } from 'element-plus';
@@ -109,10 +109,9 @@ const fetchWarnings = async () => {
   try {
     // 使用 api 实例（withCredentials 自动携带 HttpOnly Cookie）
     const res = await api.get('/warnings/warnings');
-    warnings.value = {
-      total: res.total,
-      list: res.warnings || []
-    };
+    // 横幅数字必须与弹窗列表同源，避免出现「弹窗已清空、横幅仍显示旧数字」的假联动
+    const list = res.warnings || [];
+    warnings.value = { total: list.length, list };
     warningsDisabled.value = !!res.disabled;
   } catch (e) {
     console.error('Fetch warnings error:', e.message);
@@ -135,7 +134,7 @@ const closeOne = async (row) => {
 
 const closeAll = async () => {
   try {
-    await ElMessageBox.confirm('确定要关闭当前所有预警？', '提示', { type: 'warning' });
+    await ElMessageBox.confirm('确定要关闭当前所有预警？关闭后需重新触发才会生成。', '关闭全部预警', { type: 'warning', confirmButtonText: '关闭' });
     closingAll.value = true;
     await api.post('/warnings/close-all', {});
     ElMessage.success('已关闭全部预警');
@@ -171,7 +170,7 @@ onUnmounted(() => {
 
 <style scoped>
 .warning-banner {
-  margin-bottom: 16px;
+  margin-bottom:var(--spacing-md);
 }
 
 .warning-text {
@@ -179,18 +178,21 @@ onUnmounted(() => {
 }
 
 .warning-summary {
-  margin-bottom: 16px;
+  margin-bottom:var(--spacing-md);
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 4px;
+  gap:var(--spacing-xs);
 }
 
 .close-toolbar {
-  margin-left: auto;
+  margin-left:auto;
 }
 
 .mr-2 {
-  margin-right: 8px;
+  margin-right:var(--spacing-sm);
 }
 </style>
+
+
+

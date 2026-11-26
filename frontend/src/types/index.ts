@@ -1,10 +1,13 @@
 /**
  * 用户信息类型
+ * role 为角色键：内置 admin/manager/operator/viewer，且支持部署后通过权限管理页/运行配置自定义，
+ * 故为 string 而非字面量联合；isSuper 由后端按可配置超级角色键（security.superRole）判定。
  */
 export interface User {
   id: number;
   username: string;
-  role: 'admin' | 'user';
+  role: string;
+  isSuper?: boolean;
   department_id: number | null;
   real_name: string | null;
   force_pwd_change: boolean;
@@ -232,7 +235,8 @@ export interface UserForm {
   username: string;
   password?: string;
   real_name: string;
-  role: 'admin' | 'user';
+  /** 角色键，支持内置与自定义角色（见权限管理页） */
+  role: string;
   department_id: number | null;
 }
 

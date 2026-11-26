@@ -9,14 +9,15 @@ import { randomBytes } from 'crypto';
 import { getCurrentDb } from '../dbManager.js';
 import { resolvePermissions } from '../rbac.js';
 import { generateSecret, validateSecret } from '../utils/jwtSecret.js';
+import { getConfig, isOverridden } from '../configCenter.js';
 
 const NODE_ENV = process.env.NODE_ENV || 'development';
-const JWT_ISSUER = process.env.JWT_ISSUER || 'device-asset-system';
-const JWT_AUDIENCE = process.env.JWT_AUDIENCE || 'device-asset-system-client';
+const JWT_ISSUER = getConfig('security.jwtIssuer');
+const JWT_AUDIENCE = getConfig('security.jwtAudience');
 
-// F-01: JWT Secret 必须来自环境变量且为强随机密钥。
+// F-01: JWT Secret 必须来自环境变量/运行配置且为强随机密钥。
 // 首次启动若未配置则自动生成并打印至控制台 (要求手动保存)。
-let JWT_SECRET = process.env.JWT_SECRET;
+let JWT_SECRET = getConfig('security.jwtSecret');
 if (!JWT_SECRET || !validateSecret(JWT_SECRET)) {
   if (NODE_ENV === 'production') {
     throw new Error(
@@ -32,14 +33,17 @@ if (!JWT_SECRET || !validateSecret(JWT_SECRET)) {
   console.warn('⚙️  设置方式：在根目录创建 .env 文件，添加 JWT_SECRET=<上面的密钥>');
   console.warn('');
 }
-// JWT_EXPIRES_IN 为历史配置项（见 .env.example 旧版本），保留回退以免存量部署配置失效
-const ACCESS_TTL = process.env.JWT_ACCESS_TTL || process.env.JWT_EXPIRES_IN || '15m';
-const REFRESH_TTL = process.env.JWT_REFRESH_TTL || '7d';
+// JWT_EXPIRES_IN 为历史配置项（见 .env.example 旧版本），保留回退以免存量部署配置失效。
+// 运行配置优先于环境变量；若运行配置未覆盖且未设置 JWT_ACCESS_TTL，才回退旧变量。
+const ACCESS_TTL = isOverridden('security.jwtAccessTtl') || process.env.JWT_ACCESS_TTL
+  ? getConfig('security.jwtAccessTtl')
+  : (process.env.JWT_EXPIRES_IN || getConfig('security.jwtAccessTtl'));
+const REFRESH_TTL = getConfig('security.jwtRefreshTtl');
 const COOKIE_SECURE = NODE_ENV === 'production';
 
 const loginLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: 20,
+  max: getConfig('security.loginRateLimit'),
   message: { error: '登录尝试过于频繁，请15分钟后再试' },
   standardHeaders: true,
   legacyHeaders: false,
@@ -121,7 +125,7 @@ function signToken(user, type, ttl) {
 }
 
 export async function hashPassword(password) {
-  return await bcrypt.hash(password, parseInt(process.env.BCRYPT_ROUNDS || '12'));
+  return await bcrypt.hash(password, getConfig('security.bcryptRounds'));
 }
 
 export async function verifyPassword(password, hash) {
@@ -169,16 +173,20 @@ export function auth(req, res, next) {
   }
 }
 
+// 超级角色键来自运行配置 security.superRole（默认 admin），requireRole 始终放行超级角色，
+// 使"管理员专属接口"在部署后可通过运行配置改绑到任意角色键，无需修改源码。
+const superRole = () => getConfig('security.superRole') || 'admin';
+
 export function requireRole(...roles) {
   return (req, res, next) => {
     if (!req.user) {
       return res.status(401).json({ error: '未授权' });
     }
-    if (!roles.includes(req.user.role)) {
-      logSecurity(SEC_EVENTS.FORBIDDEN, req, '角色不足: ' + JSON.stringify(roles), req.user.id, req.user.username);
-      return res.status(403).json({ error: '权限不足' });
+    if (roles.includes(req.user.role) || req.user.role === superRole()) {
+      return next();
     }
-    next();
+    logSecurity(SEC_EVENTS.FORBIDDEN, req, '角色不足: ' + JSON.stringify(roles), req.user.id, req.user.username);
+    return res.status(403).json({ error: '权限不足' });
   };
 }
 
@@ -188,7 +196,7 @@ export function requirePermission(permission) {
     if (!req.user) {
       return res.status(401).json({ error: '未授权' });
     }
-    if (req.user.role === 'admin') return next();
+    if (req.user.role === superRole()) return next();
     const perms = resolvePermissions(req.user.role);
     if (perms.includes('*') || perms.includes(permission)) return next();
     logSecurity(SEC_EVENTS.FORBIDDEN, req, '缺少权限: ' + permission, req.user.id, req.user.username);
@@ -196,9 +204,9 @@ export function requirePermission(permission) {
   };
 }
 
-// 账号维度登录失败锁定（进程内）：同一用户名连续失败 5 次锁定 10 分钟，防止单账号定向爆破
-const LOGIN_LOCK_LIMIT = 5;
-const LOGIN_LOCK_MS = 10 * 60 * 1000;
+// 账号维度登录失败锁定（进程内）：阈值与时长由运行配置决定，防止单账号定向爆破
+const LOGIN_LOCK_LIMIT = getConfig('security.loginFailLimit');
+const LOGIN_LOCK_MS = getConfig('security.loginLockMinutes') * 60 * 1000;
 const loginFailMap = new Map();
 
 function isLoginLocked(username) {
@@ -254,7 +262,10 @@ router.post('/login', loginLimiter, ah(async (req, res) => {
     const refreshToken = signToken(user, 'refresh', REFRESH_TTL);
 
     res.cookie('das_token', accessToken, cookieOpts(ACCESS_MS, '/'));
-    res.cookie('das_refresh', refreshToken, cookieOpts(REFRESH_MS, '/auth'));
+    // path 必须为 '/'：刷新接口是 /api/auth/refresh，若设为 '/auth' 浏览器不会携带该 Cookie，
+    // 导致 access 过期后静默续期失败、用户被踢回登录页。
+    res.clearCookie('das_refresh', { path: '/auth' }); // 清理历史版本错误 path 的残留 Cookie
+    res.cookie('das_refresh', refreshToken, cookieOpts(REFRESH_MS, '/'));
     logSecurity(SEC_EVENTS.LOGIN_SUCCESS, req, '登录成功', user.id, user.username);
 
     res.json({
@@ -264,6 +275,7 @@ router.post('/login', loginLimiter, ah(async (req, res) => {
         username: user.username,
         real_name: user.real_name,
         role: user.role,
+        isSuper: user.role === superRole(),
         force_pwd_change: !!user.force_pwd_change,
         permissions: perms
       }
@@ -304,6 +316,7 @@ router.post('/refresh', (req, res) => {
       id: user.id,
       username: user.username,
       role: user.role,
+      isSuper: user.role === superRole(),
       force_pwd_change: !!user.force_pwd_change
     }
   });
@@ -321,7 +334,7 @@ router.post('/logout', (req, res) => {
     }
   }
   res.clearCookie('das_token', { path: '/' });
-  res.clearCookie('das_refresh', { path: '/auth' });
+  res.clearCookie('das_refresh', { path: '/' });
   logSecurity(SEC_EVENTS.LOGOUT, req, '用户登出', req.user?.id ?? null, req.user?.username ?? null);
   res.json({ success: true });
 });
@@ -338,6 +351,7 @@ router.get('/me', auth, (req, res) => {
       id: user.id,
       username: user.username,
       role: user.role,
+      isSuper: user.role === superRole(),
       department_id: user.department_id,
       force_pwd_change: !!user.force_pwd_change,
       status: 'active',

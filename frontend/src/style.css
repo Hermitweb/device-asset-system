@@ -1,8 +1,12 @@
 html, body, #app {
   height: 100%;
-  margin: 0;
-  padding: 0;
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  margin:0;
+  padding:0;
+  font-family: var(--font-family);
+  line-height: var(--line-height-base);
+  color: var(--text-primary);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
 
 * {
@@ -10,63 +14,240 @@ html, body, #app {
 }
 
 .page-container {
-  padding: 20px;
+  padding:var(--spacing-lg);
 }
 
 .page-header {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: 20px;
+  margin-bottom:var(--spacing-lg);
 }
 
 .page-title {
-  font-size: 20px;
-  font-weight: 600;
-  color: #303133;
+  font-size: var(--font-size-2xl);
+  font-weight: var(--font-weight-semibold);
+  color: var(--text-primary);
+  line-height: var(--line-height-heading);
 }
 
 .toolbar {
   display: flex;
-  gap: 10px;
-  margin-bottom: 15px;
+  gap:var(--spacing-md);
+  margin-bottom:var(--spacing-md);
   flex-wrap: wrap;
 }
 
 .search-bar {
   display: flex;
-  gap: 10px;
+  gap:var(--spacing-md);
   align-items: center;
-  margin-bottom: 15px;
+  margin-bottom:var(--spacing-md);
   flex-wrap: wrap;
 }
 
 .card {
-  background: #fff;
-  border-radius: 8px;
-  padding: 20px;
-  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.08);
-  margin-bottom: 20px;
+  background: var(--color-white);
+  border-radius: var(--radius-lg);
+  padding:var(--spacing-lg);
+  box-shadow: var(--shadow-sm);
+  margin-bottom:var(--spacing-lg);
 }
 
 .stat-card {
   text-align: center;
-  padding: 20px;
+  padding:var(--spacing-lg);
 }
 
 .stat-value {
-  font-size: 32px;
-  font-weight: 600;
-  color: #409EFF;
+  font-size: var(--font-size-4xl);
+  font-weight: var(--font-weight-semibold);
+  /* 高饱和亮蓝改为低饱和蓝紫，降低视觉冲击、契合整体基调 */
+  color: #5b6fc4;
+  font-variant-numeric: tabular-nums;
+  line-height: var(--line-height-heading);
 }
 
 .stat-label {
-  font-size: 14px;
-  color: #909399;
-  margin-top: 8px;
+  font-size: var(--font-size-base);
+  color: var(--text-secondary);
+  margin-top:var(--spacing-sm);
+}
+
+/* 流程页状态概览卡：紧凑型统计卡 */
+.status-stats-row {
+  margin-bottom: var(--spacing-md);
+}
+.status-stat {
+  padding: var(--spacing-md) var(--spacing-sm);
+}
+.status-stat .stat-value {
+  font-size: var(--font-size-3xl);
+}
+.status-stat .stat-label {
+  font-size: var(--font-size-sm);
+  margin-top: var(--spacing-xs);
 }
 
 .qrcode-img {
   width: 150px;
   height: 150px;
+}
+
+/* Element Plus 圆角/阴影统一到 Design Token（与卡片圆角保持一致） */
+:root {
+  --el-border-radius-base: var(--radius-md);
+  --el-border-radius-small: var(--radius-sm);
+  --el-border-radius-round: var(--radius-pill);
+  --el-box-shadow-light: var(--shadow-sm);
+  --el-font-family: var(--font-family);
+}
+
+/* ========== Dialog 全局规范 ========== */
+.el-dialog {
+  /* 响应式：宽度不超过视口减 32px，杜绝移动端溢出 */
+  max-width: calc(100vw - var(--spacing-lg));
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+}
+.el-dialog__header {
+  padding: var(--spacing-lg) var(--spacing-xl) var(--spacing-md);
+  margin-right: 0;
+}
+.el-dialog__title {
+  font-size: var(--font-size-lg);
+  font-weight: var(--font-weight-semibold);
+  color: var(--text-primary);
+  line-height: var(--line-height-heading);
+}
+.el-dialog__headerbtn {
+  top: var(--spacing-md);
+  right: var(--spacing-md);
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-sm);
+  transition: background var(--transition-fast);
+}
+.el-dialog__headerbtn:hover {
+  background: var(--bg-color-base);
+}
+.el-dialog__body {
+  padding: var(--spacing-md) var(--spacing-xl) var(--spacing-lg);
+  /* 长内容弹窗（字段说明表格等）内部滚动，避免矮屏下底部按钮被挤出视口 */
+  max-height: calc(100vh - 200px);
+  overflow-y: auto;
+}
+/* footer 分隔线 + 右对齐按钮，区分操作区与内容区 */
+.el-dialog__footer {
+  padding: var(--spacing-md) var(--spacing-xl);
+  border-top: 1px solid var(--border-color-lighter);
+  text-align: right;
+}
+/* 页面表单操作区：与弹窗 footer 同样式，统一按钮位置规则 */
+.form-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--spacing-sm);
+  padding: var(--spacing-md) 0;
+  margin-top: var(--spacing-lg);
+  border-top: 1px solid var(--border-color-lighter);
+}
+
+/* ========== ElMessageBox 确认框危险操作强调 ========== */
+.el-message-box__btns .el-button--danger {
+  --el-button-bg-color: var(--danger-color);
+  --el-button-border-color: var(--danger-color);
+  --el-button-hover-bg-color: var(--danger-hover);
+  --el-button-hover-border-color: var(--danger-hover);
+}
+/* 用户下拉菜单：最小宽度 + 图标对齐 + 退出项危险色 */
+.user-dropdown-menu.el-dropdown-menu {
+  min-width: 168px;
+}
+.user-dropdown-menu .el-dropdown-menu__item {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-sm);
+  padding: 0 var(--spacing-md);
+  line-height: 32px;
+}
+.user-dropdown-menu__item .el-icon {
+  font-size: var(--font-size-base);
+}
+.el-dropdown-menu__item.danger-item {
+  color: var(--danger-color);
+}
+.el-dropdown-menu__item.danger-item:hover {
+  color: var(--danger-active);
+  background: var(--danger-light);
+}
+
+/* ========== Select 下拉面板层级与选项节奏 ========== */
+.el-select-dropdown__item {
+  line-height: var(--line-height-base);
+  padding: 0 var(--spacing-md);
+}
+.el-popper.is-light {
+  box-shadow: var(--shadow-md);
+}
+
+/* ========== 移动端表单/筛选弹性宽度 ========== */
+@media (max-width: 767px) {
+  /* 表单 label 在手机上改为顶部对齐，避免窄列标签挤压输入框 */
+  .el-form--label-right .el-form-item__label,
+  .el-form--label-left .el-form-item__label {
+    float: none;
+    display: block;
+    text-align: left;
+    line-height: var(--line-height-heading);
+    padding: 0 0 var(--spacing-xs);
+  }
+  .el-form-item {
+    display: block;
+  }
+  .el-form-item__content {
+    line-height: normal;
+  }
+  /* 筛选区所有控件弹性满宽，避免固定宽度在手机上偏窄或溢出 */
+  .search-bar .el-select,
+  .toolbar .el-select,
+  .search-bar .el-input,
+  .search-bar .el-date-editor,
+  .toolbar .el-input {
+    width: 100% !important;
+  }
+  .search-bar .el-button,
+  .toolbar .el-button {
+    flex: 1 1 auto;
+  }
+  /* 触摸热区：控件保持紧凑高度，但点击区域扩大到 ≥40px */
+  .el-button,
+  .el-table .el-button.is-link {
+    min-height: 36px;
+  }
+  /* 次要列在手机上隐藏，只保留核心列 + 操作列（通过 class-name 标记） */
+  .el-table .col-optional {
+    display: none;
+  }
+  /* 页面容器内边距收紧 */
+  .page-container {
+    padding: var(--spacing-md);
+  }
+}
+
+/* ========== 移动端弹窗/下拉适配 ========== */
+@media (max-width: 575px) {
+  .el-dialog {
+    width: calc(100vw - var(--spacing-lg)) !important;
+    margin-top: var(--spacing-lg) !important;
+  }
+  .el-dialog__header,
+  .el-dialog__body,
+  .el-dialog__footer {
+    padding-left: var(--spacing-md);
+    padding-right: var(--spacing-md);
+  }
+  .el-dropdown-menu {
+    min-width: min(160px, 90vw);
+  }
 }

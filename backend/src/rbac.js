@@ -1,5 +1,9 @@
 import db from './db.js';
 import { getCurrentDb } from './dbManager.js';
+import { getConfig } from './configCenter.js';
+
+// 超级管理员角色键来自运行配置（默认 admin），不再写死；始终拥有全部权限
+const superRole = () => getConfig('security.superRole') || 'admin';
 
 // 统一权限模型：默认角色权限 + 系统可覆盖的自定义角色
 export const DEFAULT_ROLES = {
@@ -94,9 +98,9 @@ export const ALL_PERMISSIONS = [
   ]}
 ];
 
-// 解析某角色实际拥有的权限数组（admin 直接返回 ['*']）
+// 解析某角色实际拥有的权限数组（超级管理员直接返回 ['*']，角色键可配置）
 export function resolvePermissions(role) {
-  if (role === 'admin') return ['*'];
+  if (role === superRole()) return ['*'];
   const d = getCurrentDb() || db;
   let custom = {};
   try {
@@ -121,7 +125,7 @@ export function getAllRoleKeys() {
 }
 
 export function hasPermission(userRole, userPermissions, required) {
-  if (userRole === 'admin') return true;
+  if (userRole === superRole()) return true;
   const perms = userPermissions || [];
   return perms.includes('*') || perms.includes(required);
 }

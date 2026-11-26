@@ -8,6 +8,43 @@ import { logOperation } from '../logger.js';
 
 const router = Router();
 
+// ===== 回收站 =====
+// 软删除记录此前只能靠改数据库清理，管理员在图形界面无从下手；
+// 以下端点让「查看 / 恢复 / 彻底删除 / 清空」全部可在控制台完成。
+// 注意：必须定义在 /:id 之前，否则 /trash 会被当作资产 id 匹配。
+router.get('/trash', auth, requireRole('admin'), (req, res) => {
+  const list = db.prepare(`
+    SELECT a.id, a.asset_code, a.name, a.status, a.deleted_at,
+           c.name AS category_name, d.name AS department_name
+    FROM assets a
+    LEFT JOIN categories c ON a.category_id = c.id
+    LEFT JOIN departments d ON a.department_id = d.id
+    WHERE a.deleted_at IS NOT NULL
+    ORDER BY a.deleted_at DESC, a.id DESC
+  `).all();
+  res.json({ total: list.length, list });
+});
+
+router.post('/trash/:id/restore', auth, requireRole('admin'), (req, res) => {
+  const info = db.prepare('UPDATE assets SET deleted_at = NULL WHERE id = ? AND deleted_at IS NOT NULL').run(req.params.id);
+  if (!info.changes) return res.status(404).json({ error: '回收站中不存在该资产' });
+  logOperation(req.user.id, '恢复资产', `asset:${req.params.id}`, '从回收站恢复');
+  res.json({ success: true });
+});
+
+router.delete('/trash/:id', auth, requireRole('admin'), (req, res) => {
+  const info = db.prepare('DELETE FROM assets WHERE id = ? AND deleted_at IS NOT NULL').run(req.params.id);
+  if (!info.changes) return res.status(404).json({ error: '回收站中不存在该资产' });
+  logOperation(req.user.id, '彻底删除资产', `asset:${req.params.id}`, '物理删除回收站记录');
+  res.json({ success: true });
+});
+
+router.delete('/trash', auth, requireRole('admin'), (req, res) => {
+  const info = db.prepare('DELETE FROM assets WHERE deleted_at IS NOT NULL').run();
+  logOperation(req.user.id, '清空回收站', 'assets:trash', `物理删除 ${info.changes} 条软删除记录`);
+  res.json({ success: true, deleted: info.changes });
+});
+
 router.get('/', auth, (req, res) => {
   const { keyword, category_id, department_id, status } = req.query;
   let page = parseInt(req.query.page, 10);

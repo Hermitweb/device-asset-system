@@ -3,6 +3,7 @@ import db from '../db.js';
 import { auth, requirePermission } from './auth.js';
 import { ah } from '../asyncHandler.js';
 import ExcelJS from 'exceljs';
+import { logOperation } from '../logger.js';
 
 const router = Router();
 
@@ -75,10 +76,10 @@ router.post('/import', auth, requirePermission('assets:import'), (req, res) => {
       for (const row of rows) {
         if (!row || !row['资产名称']) continue;
 
-        const categoryName = row['资产类别'];
-        const deptName = row['使用部门'];
+        const categoryName = row['资产类别'] ?? row['类别'];
+        const deptName = row['使用部门'] ?? row['部门'];
         const supplierName = row['供应商'];
-        const locationName = row['地点'];
+        const locationName = row['地点'] ?? row['存放地点'];
 
         let categoryId = null;
         if (categoryName) {
@@ -126,7 +127,7 @@ router.post('/import', auth, requirePermission('assets:import'), (req, res) => {
         const spec = row['规格型号'] || '';
         const purchaseDate = row['开始使用日期'] || row['购置日期'] || null;
         const bookDate = row['入账日期'] || null;
-        const rawStatus = row['资产状态'] || 'in_use';
+        const rawStatus = row['资产状态'] || row['状态'] || 'in_use';
         const statusMap = {
           '正常使用': 'in_use', '未使用': 'idle', '闲置': 'idle',
           '维修中': 'repair', '已报废': 'scrapped', '已调拨': 'transferred'
@@ -134,8 +135,8 @@ router.post('/import', auth, requirePermission('assets:import'), (req, res) => {
         const status = statusMap[rawStatus] || rawStatus;
         const unit = row['计量\n单位'] || row['计量单位'] || '台';
 
-        const bookQtyRaw = Number(row['账存数']);
-        const actualQtyRaw = Number(row['盘点数']);
+        const bookQtyRaw = Number(row['账存数'] ?? row['数量']);
+        const actualQtyRaw = Number(row['盘点数'] ?? row['数量']);
         const bookQty = Number.isFinite(bookQtyRaw) && bookQtyRaw >= 0 ? Math.floor(bookQtyRaw) : 1;
         const actualQty = Number.isFinite(actualQtyRaw) && actualQtyRaw >= 0 ? Math.floor(actualQtyRaw) : bookQty;
         const remark = row['备注'] || '';
@@ -171,10 +172,36 @@ router.post('/import', auth, requirePermission('assets:import'), (req, res) => {
 
     importAll(data);
 
+    logOperation(req.user.id, '数据导入', 'data:import',
+      JSON.stringify({ imported: inserted, updated, skipped, mode }));
+
     res.json({ success: true, imported: inserted, updated, skipped, mode });
   } catch (error) {
     console.error('Import error:', error);
     res.status(500).json({ error: '导入失败: ' + error.message });
+  }
+});
+
+router.get('/import-history', auth, (req, res) => {
+  try {
+    const rows = db.prepare(
+      "SELECT id, detail, created_at FROM operation_logs WHERE action = '数据导入' ORDER BY id DESC LIMIT 20"
+    ).all();
+    const list = rows.map((r) => {
+      let d = {};
+      try { d = JSON.parse(r.detail || '{}'); } catch {}
+      return {
+        id: r.id,
+        status: 'success',
+        count: (d.imported || 0) + (d.updated || 0),
+        skipped: d.skipped || 0,
+        mode: d.mode || '',
+        time: r.created_at
+      };
+    });
+    res.json({ list });
+  } catch (e) {
+    res.json({ list: [] });
   }
 });
 

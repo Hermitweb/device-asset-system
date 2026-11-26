@@ -73,7 +73,8 @@ function loginAs(user = { id: 1, username: 'bob', role: 'user' }, permissions = 
   hoisted.store.user = user;
   hoisted.store.permissions = permissions;
   hoisted.store.isAuthenticated = true;
-  hoisted.store.isAdmin = user?.role === 'admin';
+  // 与真实 store 一致：isSuper 标志优先，role === 'admin' 为兼容回退
+  hoisted.store.isAdmin = user?.isSuper === true || user?.role === 'admin';
 }
 
 /**

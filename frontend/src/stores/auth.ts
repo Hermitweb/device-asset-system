@@ -29,8 +29,13 @@ export const useAuthStore = defineStore('auth', {
   getters: {
     /** 是否已建立会话 (user 存在即视为已登录) */
     isAuthenticated: (state): boolean => !!state.user,
-    /** 是否为管理员 */
-    isAdmin: (state): boolean => state.user?.role === 'admin'
+    /**
+     * 是否为超级管理员（管理员专属菜单/页面的显示依据）。
+     * 判定来源：后端按运行配置 security.superRole 计算的 isSuper 标志；
+     * role === 'admin' 仅作为旧会话/旧后端响应的兼容回退。
+     * 部署后可在系统设置 → 运行配置中修改超级角色键，前端随下次 fetchUser 自动跟随。
+     */
+    isAdmin: (state): boolean => state.user?.isSuper === true || state.user?.role === 'admin'
   },
 
   actions: {
@@ -46,6 +51,7 @@ export const useAuthStore = defineStore('auth', {
           id: data.id,
           username: data.username,
           role: data.role,
+          isSuper: data.isSuper === true || data.role === 'admin',
           department_id: data.department_id ?? null,
           real_name: data.real_name ?? null,
           force_pwd_change: data.force_pwd_change ?? false

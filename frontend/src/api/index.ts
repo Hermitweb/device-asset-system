@@ -17,8 +17,11 @@ interface ApiErrorData {
  * 3. 响应拦截器在收到 401 时静默用 /api/auth/refresh 刷新一次并重试原请求，
  *    刷新失败则清空会话并跳转登录页。
  */
+// API 基址优先取部署期 config.js 中的 API_BASE（部署后改文件即可，无需重新构建），
+// 未配置时回退到同源 '/api'（由 Nginx 等反向代理转发到后端）。
+const runtimeBase = (typeof window !== 'undefined' && window.__APP_CONFIG__?.API_BASE) || '/api';
 const api = axios.create({
-  baseURL: '/api',
+  baseURL: runtimeBase,
   timeout: 30000,
   withCredentials: true
 });

@@ -2,6 +2,29 @@
 
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式。
 
+## [v1.3.1] - 2026-11-26
+
+控制面板可配置化与全界面体验修复版本。
+
+### 新增（Added）
+
+- **运行时配置中心**：新增 `backend/src/configCenter.js`，将端口、CORS、限流、JWT Secret、bcrypt 轮数等硬编码配置集中为可持久化、可在界面编辑的运行时配置，支持环境变量回退、类型校验与敏感值保护。
+- **配置管理 API**：新增 `backend/src/routes/runtimeConfig.js`，提供分组配置列表、批量保存、单项重置、全部重置与配置重载，仅管理员可操作。
+- **显示覆盖机制**：新增 `backend/src/displayOverride.js`，管理员可为系统信息、资产统计、数据库连接信息、系统监控等只读区域设置自定义展示文本，留空即恢复真实值。
+- **前端运行时配置**：新增 `frontend/public/config.js`，部署后可直接修改 API 地址而无需重新构建前端。
+- **消息中心与回收站**：新增 `Messages.vue`、`Trash.vue` 页面及 `EmptyState.vue` 空状态组件。
+
+### 变更（Changed）
+
+- **控制面板全面可编辑**：按只读项/禁用项/受限操作清单逐项改造，前后端 admin 硬编码统一为可配置超级角色 `isSuper`。
+- **界面体验修复**：依据多轮 UI 审查报告，集中修复弹窗、下拉菜单、全尺寸适配及各业务页面交互细节。
+- **版本号统一**：前后端 `package.json` 版本统一升级至 `1.3.1`；前端构建脚本精简为 `vite build`。
+- **测试配置**：`vitest` 单测范围限定为 `src/`，避免误加载 Playwright e2e 用例导致 CI 失败。
+
+### 新增文档（Docs）
+
+- 控制面板可配置性报告、只读项审计、终审清单，以及多轮 UI 设计与全尺寸适配审查报告。
+
 ## [v1.2.0] - 2026-10-21
 
 安全重构工程化版：JWT 随机密钥 + bcrypt cost=12 + Service 层抽取 + 全面文档完善

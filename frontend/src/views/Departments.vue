@@ -17,7 +17,7 @@
         </el-table-column>
       </el-table>
     </div>
-    <el-dialog v-model="dialogVisible" title="编辑部门" width="500px">
+    <el-dialog v-model="dialogVisible" title="编辑部门" width="var(--dialog-w-md)">
       <el-form :model="form" label-width="100px">
         <el-form-item label="部门名称"><el-input v-model="form.name" /></el-form-item>
         <el-form-item label="负责人"><el-input v-model="form.manager" /></el-form-item>
@@ -30,7 +30,7 @@
   </div>
 </template>
 
-<script setup lang="ts"
+<script setup lang="ts">
 import { ref, reactive, onMounted } from 'vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import api from '../api';
@@ -48,7 +48,7 @@ const handleSubmit = async () => {
   dialogVisible.value = false; loadData();
 };
 const handleDelete = async (row) => {
-  try { await ElMessageBox.confirm(`确定删除「${row.name}」？`, '提示', { type: 'warning' }); await api.delete(`/departments/${row.id}`); ElMessage.success('删除成功'); loadData(); } catch {}
+  try { await ElMessageBox.confirm(`确定删除部门「${row.name}」？此操作不可恢复。`, '删除部门', { type: 'error', confirmButtonText: '删除', confirmButtonClass: 'el-button--danger' }); await api.delete(`/departments/${row.id}`); ElMessage.success('删除成功'); loadData(); } catch {}
 };
 onMounted(loadData);
 </script>

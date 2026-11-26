@@ -1,6 +1,8 @@
 import bcrypt from 'bcryptjs';
+import { getConfig } from './configCenter.js';
 
-const BCRYPT_ROUNDS = parseInt(process.env.BCRYPT_ROUNDS || '12');
+// 种子管理员密码的加密轮数取自运行配置（首次启动回退到环境变量/默认值 12）
+const BCRYPT_ROUNDS = getConfig('security.bcryptRounds');
 
 export function getSchemaSQL(type = 'sqlite') {
   if (type === 'sqlite') {
@@ -505,7 +507,7 @@ export function initSchema(db, opts = {}) {
   const defaults = [
     ['system_name', '设备资产管理系统'],
     ['system_logo', ''],
-    ['system_version', 'v1.0.0']
+    ['system_version', 'v1.3.1']
   ];
   const insertCfg = db.prepare(
     dbType === 'sqlite'

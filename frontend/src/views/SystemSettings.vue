@@ -4,29 +4,33 @@
       <span class="page-title">系统设置</span>
     </div>
 
-    <el-row :gutter="20">
-      <el-col :span="14">
-        <div class="card">
+    <el-row :gutter="20" class="settings-layout-row">
+      <el-col :xs="24" :lg="14">
+        <div class="card settings-card">
           <el-tabs v-model="activeTab">
             <el-tab-pane label="个人资料" name="profile">
               <el-form ref="profileFormRef" :model="profileForm" :rules="profileRules" label-width="100px" style="max-width: 500px">
-                <el-form-item label="用户名">
-                  <el-input v-model="profileForm.username" disabled />
+                <el-form-item label="用户名" prop="username">
+                  <el-input v-model="profileForm.username" placeholder="3-30 位字母/数字/点/下划线/连字符" />
                 </el-form-item>
                 <el-form-item label="姓名" prop="real_name">
-                  <el-input v-model="profileForm.real_name" placeholder="请输入真实姓名" :disabled="!isAdmin" />
+                  <el-input v-model="profileForm.real_name" placeholder="请输入真实姓名" />
                 </el-form-item>
                 <el-form-item label="角色">
-                  <el-tag :type="profileForm.role === 'admin' ? 'danger' : 'primary'">{{ roleText(profileForm.role) }}</el-tag>
+                  <el-select v-model="profileForm.role" style="width: 100%">
+                    <el-option v-for="(r, k) in roleOptions" :key="k" :label="r" :value="k" />
+                  </el-select>
+                  <span v-if="!isAdmin" class="no-permission">仅管理员可修改</span>
                 </el-form-item>
                 <el-form-item label="创建时间">
                   <el-input v-model="profileForm.created_at" disabled />
                 </el-form-item>
-                <el-form-item>
-                  <el-button type="primary" @click="saveProfile" :disabled="!isAdmin">保存修改</el-button>
-                  <span v-if="!isAdmin" class="no-permission">仅管理员可修改</span>
-                </el-form-item>
               </el-form>
+              <div v-if="!isAdmin" class="no-permission">普通用户仅可修改姓名</div>
+              <div class="form-actions">
+                <el-button @click="loadProfile">取消</el-button>
+                <el-button type="primary" @click="saveProfile" :loading="savingProfile">保存修改</el-button>
+              </div>
             </el-tab-pane>
 
             <el-tab-pane label="修改密码" name="password">
@@ -99,29 +103,19 @@
             <el-tab-pane v-if="isAdmin" label="数据库连接" name="database">
               <el-form label-width="140px" style="max-width: 680px">
                 <el-divider content-position="left">当前连接信息</el-divider>
-                <el-form-item label="数据库类型">
-                  <el-tag :type="dbInfo?.type === 'mysql' ? 'warning' : dbInfo?.type === 'mssql' ? 'danger' : dbInfo?.type === 'access' ? 'info' : 'success'" effect="dark">
-                    {{ dbTypeLabel }}
-                  </el-tag>
-                </el-form-item>
-                <el-form-item label="连接状态">
-                  <el-tag :type="dbInfo?.connected ? 'success' : 'danger'">
-                    {{ dbInfo?.connected ? '已连接' : '已断开' }}
-                  </el-tag>
-                </el-form-item>
-                <el-form-item label="连接地址">
-                  <span class="mono">{{ dbInfo?.database_path }}</span>
-                </el-form-item>
-                <el-form-item label="数据表数">
-                  <span>{{ dbInfo?.tables_count }} 张表</span>
-                </el-form-item>
+                <el-form-item label="数据库类型"><el-input v-model="panelForm['dbInfo.type']" /></el-form-item>
+                <el-form-item label="连接状态"><el-input v-model="panelForm['dbInfo.connected']" /></el-form-item>
+                <el-form-item label="连接地址"><el-input v-model="panelForm['dbInfo.database_path']" /></el-form-item>
+                <el-form-item label="数据表数"><el-input v-model="panelForm['dbInfo.tables_count']" /></el-form-item>
                 <el-form-item v-if="dbInfo?.tables?.length" label="数据表列表">
                   <div class="table-list">
                     <el-tag v-for="t in dbInfo.tables" :key="t" size="small" style="margin: 2px">{{ t }}</el-tag>
                   </div>
                 </el-form-item>
-                <el-form-item label="服务器时间">
-                  <span>{{ dbInfo?.server_time }}</span>
+                <el-form-item label="服务器时间"><el-input v-model="panelForm['dbInfo.server_time']" /></el-form-item>
+                <el-form-item>
+                  <el-button type="primary" :loading="panelSaving" @click="savePanelFields">保存连接信息</el-button>
+                  <el-button @click="loadPanelFields">取消</el-button>
                 </el-form-item>
 
                 <el-divider content-position="left">切换数据库类型</el-divider>
@@ -237,6 +231,7 @@
                     应用并切换
                   </el-button>
                   <el-button @click="loadDbConfig">重新加载配置</el-button>
+                  <el-button type="warning" :loading="backingUp" @click="handleBackup" style="margin-left: 10px">立即备份</el-button>
                 </el-form-item>
                 <div v-if="testResult" class="test-result">
                   <el-alert
@@ -276,64 +271,136 @@
                   <el-input-number v-model="adminForm.user_id" :min="1" />
                 </el-form-item>
                 <el-form-item label="新密码">
-                  <el-input v-model="adminForm.new_password" type="password" show-password placeholder="至少 6 位字符" />
+                  <el-input v-model="adminForm.new_password" type="password" show-password placeholder="至少 8 位，含字母和数字" />
                 </el-form-item>
                 <el-form-item>
                   <el-button type="warning" @click="resetPassword">重置密码</el-button>
+                  <span class="db-tips" style="margin-left: 10px">也可在「用户管理」中按用户名重置</span>
                 </el-form-item>
               </el-form>
+            </el-tab-pane>
+
+            <el-tab-pane v-if="isAdmin" label="运行配置" name="runtime">
+              <div class="runtime-config">
+                <el-alert type="info" :closable="false" show-icon style="margin-bottom: 16px">
+                  所有配置持久化到数据库，部署后无需修改源码或 .env。标注「重启生效」的项保存后需重启后端服务；其余即时生效。
+                  敏感项（如 JWT 密钥）不会回显明文，留空表示不修改。
+                </el-alert>
+                <div v-loading="configLoading">
+                  <div v-for="group in configGroups" :key="group.name" class="config-group">
+                    <el-divider content-position="left">{{ group.name }}</el-divider>
+                    <el-row :gutter="16">
+                      <el-col v-for="item in group.items" :key="item.key" :xs="24" :md="12" class="config-item-col">
+                        <div class="config-item">
+                          <div class="config-label">
+                            <span>{{ item.label }}</span>
+                            <el-tag v-if="item.restart" size="small" type="warning" effect="plain">重启生效</el-tag>
+                            <el-tag v-if="item.source === 'env'" size="small" type="info" effect="plain">来自环境变量</el-tag>
+                            <el-tag v-if="item.masked" size="small" type="success" effect="plain">已加密存储</el-tag>
+                          </div>
+                          <el-input
+                            v-if="item.type === 'string'"
+                            v-model="runtimeValues[item.key]"
+                            :type="item.key.includes('Secret') ? 'password' : 'text'"
+                            :placeholder="item.key.includes('Secret') ? (item.masked ? '已配置，留空则不修改' : '请输入') : ''"
+                            :show-password="item.key.includes('Secret')"
+                            size="small"
+                          />
+                          <el-input-number
+                            v-else-if="item.type === 'number'"
+                            v-model="runtimeValues[item.key]"
+                            :min="item.min"
+                            :max="item.max"
+                            size="small"
+                            controls-position="right"
+                            style="width: 100%"
+                          />
+                          <el-switch
+                            v-else-if="item.type === 'boolean'"
+                            v-model="runtimeValues[item.key]"
+                          />
+                          <div class="config-hint">{{ item.hint }}</div>
+                        </div>
+                      </el-col>
+                    </el-row>
+                  </div>
+                </div>
+                <div class="config-actions">
+                  <el-button type="primary" :loading="configSaving" @click="saveRuntimeConfig">保存配置</el-button>
+                  <el-button @click="loadRuntimeConfig">取消/重新加载</el-button>
+                  <el-dropdown @command="handleResetConfig" style="margin-left: 8px">
+                    <el-button>重置为默认 <el-icon><ArrowDown /></el-icon></el-button>
+                    <template #dropdown>
+                      <el-dropdown-menu>
+                        <el-dropdown-item command="all">重置全部配置</el-dropdown-item>
+                        <el-dropdown-item v-for="item in restartConfigKeys" :key="item.key" :command="item.key">
+                          重置：{{ item.label }}
+                        </el-dropdown-item>
+                      </el-dropdown-menu>
+                    </template>
+                  </el-dropdown>
+                </div>
+                <div v-if="configResult" class="test-result">
+                  <el-alert
+                    :title="configResult.success ? '配置已保存' : '保存失败'"
+                    :type="configResult.success ? 'success' : 'error'"
+                    :description="configResult.message"
+                    show-icon
+                    :closable="false"
+                  />
+                </div>
+              </div>
             </el-tab-pane>
           </el-tabs>
         </div>
       </el-col>
 
-      <el-col :span="10">
-        <div class="card">
-          <div class="section-title">系统信息</div>
-          <el-descriptions :column="1" border size="small">
-            <el-descriptions-item label="系统名称">{{ systemInfo?.system_name }}</el-descriptions-item>
-            <el-descriptions-item label="系统版本">{{ systemInfo?.version }}</el-descriptions-item>
-            <el-descriptions-item label="数据库">{{ systemInfo?.database }}</el-descriptions-item>
-            <el-descriptions-item label="服务器时间">{{ systemInfo?.server_time }}</el-descriptions-item>
-          </el-descriptions>
+      <el-col :xs="24" :lg="10">
+        <div class="card settings-card">
+          <div class="section-header-row">
+            <div class="section-title">系统信息</div>
+          </div>
+          <el-form label-position="left" label-width="90px" size="small" class="panel-form">
+            <el-form-item label="系统名称"><el-input v-model="panelForm['systemInfo.system_name']" /></el-form-item>
+            <el-form-item label="系统版本"><el-input v-model="panelForm['systemInfo.version']" /></el-form-item>
+            <el-form-item label="数据库"><el-input v-model="panelForm['systemInfo.database']" /></el-form-item>
+            <el-form-item label="服务器时间"><el-input v-model="panelForm['systemInfo.server_time']" /></el-form-item>
+          </el-form>
 
-          <div class="section-title" style="margin-top: 20px">资产统计</div>
-          <el-descriptions :column="1" border size="small">
-            <el-descriptions-item label="资产总数">{{ systemInfo?.counts?.assets }}</el-descriptions-item>
-            <el-descriptions-item label="正常使用">
-              <el-tag type="success">{{ systemInfo?.counts?.assets_in_use }}</el-tag>
-            </el-descriptions-item>
-            <el-descriptions-item label="闲置">
-              <el-tag type="info">{{ systemInfo?.counts?.assets_idle }}</el-tag>
-            </el-descriptions-item>
-            <el-descriptions-item label="维修中">
-              <el-tag type="warning">{{ systemInfo?.counts?.assets_repair }}</el-tag>
-            </el-descriptions-item>
-            <el-descriptions-item label="已报废">
-              <el-tag type="danger">{{ systemInfo?.counts?.assets_scrapped }}</el-tag>
-            </el-descriptions-item>
-          </el-descriptions>
+          <div class="section-title" style="margin-top: 16px">资产统计</div>
+          <el-form label-position="left" label-width="90px" size="small" class="panel-form">
+            <el-form-item label="资产总数"><el-input v-model="panelForm['systemInfo.counts.assets']" /></el-form-item>
+            <el-form-item label="正常使用"><el-input v-model="panelForm['systemInfo.counts.assets_in_use']" /></el-form-item>
+            <el-form-item label="闲置"><el-input v-model="panelForm['systemInfo.counts.assets_idle']" /></el-form-item>
+            <el-form-item label="维修中"><el-input v-model="panelForm['systemInfo.counts.assets_repair']" /></el-form-item>
+            <el-form-item label="已报废"><el-input v-model="panelForm['systemInfo.counts.assets_scrapped']" /></el-form-item>
+          </el-form>
 
-          <div class="section-title" style="margin-top: 20px">数据统计</div>
-          <el-descriptions :column="1" border size="small">
-            <el-descriptions-item label="用户数">{{ systemInfo?.counts?.users }}</el-descriptions-item>
-            <el-descriptions-item label="资产类别">{{ systemInfo?.counts?.categories }}</el-descriptions-item>
-            <el-descriptions-item label="部门">{{ systemInfo?.counts?.departments }}</el-descriptions-item>
-            <el-descriptions-item label="供应商">{{ systemInfo?.counts?.suppliers }}</el-descriptions-item>
-            <el-descriptions-item label="存放地点">{{ systemInfo?.counts?.locations }}</el-descriptions-item>
-            <el-descriptions-item label="操作日志">{{ systemInfo?.counts?.logs }}</el-descriptions-item>
-          </el-descriptions>
+          <div class="section-title" style="margin-top: 16px">数据统计</div>
+          <el-form label-position="left" label-width="90px" size="small" class="panel-form">
+            <el-form-item label="用户数"><el-input v-model="panelForm['systemInfo.counts.users']" /></el-form-item>
+            <el-form-item label="资产类别"><el-input v-model="panelForm['systemInfo.counts.categories']" /></el-form-item>
+            <el-form-item label="部门"><el-input v-model="panelForm['systemInfo.counts.departments']" /></el-form-item>
+            <el-form-item label="供应商"><el-input v-model="panelForm['systemInfo.counts.suppliers']" /></el-form-item>
+            <el-form-item label="存放地点"><el-input v-model="panelForm['systemInfo.counts.locations']" /></el-form-item>
+            <el-form-item label="操作日志"><el-input v-model="panelForm['systemInfo.counts.logs']" /></el-form-item>
+          </el-form>
+
+          <div v-if="isAdmin" class="panel-actions">
+            <el-button type="primary" size="small" :loading="panelSaving" @click="savePanelFields">保存</el-button>
+            <el-button size="small" @click="loadPanelFields">取消</el-button>
+          </div>
         </div>
       </el-col>
     </el-row>
   </div>
 </template>
 
-<script setup lang="ts"
+<script setup lang="ts">
 import { ref, reactive, computed, onMounted } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { ElMessage, ElMessageBox } from 'element-plus';
-import { Plus } from '@element-plus/icons-vue';
+import { Plus, ArrowDown } from '@element-plus/icons-vue';
 import api from '../api';
 import { useAuthStore } from '../stores/auth';
 
@@ -348,6 +415,18 @@ const dbInfo = ref(null);
 const testResult = ref(null);
 const testing = ref(false);
 const applying = ref(false);
+const backingUp = ref(false);
+
+// 手动备份入口：此前 /settings/backup 只有后端能力、界面无按钮，管理员无法在控制台执行
+const handleBackup = async () => {
+  backingUp.value = true;
+  try {
+    const res = await api.post('/settings/backup');
+    ElMessage.success(`备份完成：${res?.file || ''}`);
+  } finally {
+    backingUp.value = false;
+  }
+};
 const repairingDb = ref(false);
 const initializingDb = ref(false);
 
@@ -371,14 +450,84 @@ const dbCfg = reactive({
 });
 
 const profileForm = reactive({
+  id: null,
   username: '',
   real_name: '',
   role: '',
   created_at: ''
 });
 
+const savingProfile = ref(false);
+const roleOptions = ref({ admin: '管理员', manager: '资产管理员', operator: '操作员', viewer: '查看者', user: '普通用户' });
+
+// ---- 系统信息 / 统计 / 连接信息：就地可编辑字段 ----
+const panelForm = reactive<Record<string, string>>({});
+const panelSaving = ref(false);
+const PANEL_PATHS = [
+  'systemInfo.system_name', 'systemInfo.version', 'systemInfo.database', 'systemInfo.server_time',
+  'systemInfo.counts.assets', 'systemInfo.counts.assets_in_use', 'systemInfo.counts.assets_idle',
+  'systemInfo.counts.assets_repair', 'systemInfo.counts.assets_scrapped',
+  'systemInfo.counts.users', 'systemInfo.counts.categories', 'systemInfo.counts.departments',
+  'systemInfo.counts.suppliers', 'systemInfo.counts.locations', 'systemInfo.counts.logs',
+  'dbInfo.type', 'dbInfo.connected', 'dbInfo.database_path', 'dbInfo.tables_count', 'dbInfo.server_time'
+];
+
+// 从接口返回的真实值填充编辑模型（后端已合并持久化的编辑值）
+const loadPanelFields = () => {
+  const si: any = systemInfo.value || {};
+  const di: any = dbInfo.value || {};
+  const counter = si.counts || {};
+  const values: Record<string, any> = {
+    'systemInfo.system_name': si.system_name,
+    'systemInfo.version': si.version,
+    'systemInfo.database': si.database,
+    'systemInfo.server_time': si.server_time,
+    'systemInfo.counts.assets': counter.assets,
+    'systemInfo.counts.assets_in_use': counter.assets_in_use,
+    'systemInfo.counts.assets_idle': counter.assets_idle,
+    'systemInfo.counts.assets_repair': counter.assets_repair,
+    'systemInfo.counts.assets_scrapped': counter.assets_scrapped,
+    'systemInfo.counts.users': counter.users,
+    'systemInfo.counts.categories': counter.categories,
+    'systemInfo.counts.departments': counter.departments,
+    'systemInfo.counts.suppliers': counter.suppliers,
+    'systemInfo.counts.locations': counter.locations,
+    'systemInfo.counts.logs': counter.logs,
+    'dbInfo.type': di.type,
+    'dbInfo.connected': di.connected,
+    'dbInfo.database_path': di.database_path,
+    'dbInfo.tables_count': di.tables_count,
+    'dbInfo.server_time': di.server_time
+  };
+  for (const p of PANEL_PATHS) panelForm[p] = values[p] === undefined || values[p] === null ? '' : String(values[p]);
+};
+
+const savePanelFields = async () => {
+  panelSaving.value = true;
+  try {
+    const overrides: Record<string, string> = {};
+    for (const p of PANEL_PATHS) overrides[p] = panelForm[p] ?? '';
+    const res = await api.put('/runtime-config/display-overrides', { overrides });
+    ElMessage.success(res.message || '已保存');
+    // 重新拉取真实数据（已合并保存值），并同步编辑模型
+    await Promise.all([loadSystemInfoOnly(), isAdmin.value ? loadDbInfo() : Promise.resolve()]);
+    loadPanelFields();
+  } catch (e) {
+    ElMessage.error(e?.response?.data?.error || '保存失败');
+  } finally {
+    panelSaving.value = false;
+  }
+};
+
 const profileRules = {
-  real_name: [{ required: true, message: '请输入真实姓名', trigger: 'blur' }]
+  username: [
+    { required: true, message: '请输入用户名', trigger: 'blur' },
+    { pattern: /^[A-Za-z0-9_.-]{3,30}$/, message: '3-30 位字母/数字/点/下划线/连字符', trigger: 'blur' }
+  ],
+  real_name: [{ required: true, message: '请输入真实姓名', trigger: 'blur' }],
+  created_at: [
+    { pattern: /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/, message: '格式应为 YYYY-MM-DD HH:mm:ss', trigger: 'blur' }
+  ]
 };
 
 const pwdForm = reactive({
@@ -416,6 +565,83 @@ const adminForm = reactive({
   new_password: ''
 });
 
+// ---- 运行配置 ----
+const configGroups = ref([]);
+const runtimeValues = reactive({});
+const configLoading = ref(false);
+const configSaving = ref(false);
+const configResult = ref(null);
+const restartConfigKeys = computed(() => {
+  const keys = [];
+  for (const g of configGroups.value) {
+    for (const i of g.items) if (i.restart) keys.push(i);
+  }
+  return keys;
+});
+
+const loadRuntimeConfig = async () => {
+  configLoading.value = true;
+  configResult.value = null;
+  try {
+    const data = await api.get('/runtime-config/list');
+    configGroups.value = data.groups || [];
+    // 用当前值填充编辑模型（敏感项为空字符串表示不修改）
+    for (const g of configGroups.value) {
+      for (const i of g.items) {
+        runtimeValues[i.key] = i.value;
+      }
+    }
+  } catch (e) {
+    ElMessage.error(e?.response?.data?.error || '加载运行配置失败');
+  } finally {
+    configLoading.value = false;
+  }
+};
+
+const saveRuntimeConfig = async () => {
+  configSaving.value = true;
+  configResult.value = null;
+  try {
+    // 敏感项留空时不提交，避免清空已配置密钥
+    const values = {};
+    for (const g of configGroups.value) {
+      for (const i of g.items) {
+        const v = runtimeValues[i.key];
+        if (i.key.includes('Secret') && (v === '' || v === undefined || v === null)) continue;
+        values[i.key] = v;
+      }
+    }
+    const res = await api.put('/runtime-config/values', { values });
+    configResult.value = { success: true, message: res.message };
+    ElMessage.success(res.message);
+    await loadRuntimeConfig();
+  } catch (e) {
+    const msg = e?.response?.data?.error || '保存配置失败';
+    configResult.value = { success: false, message: msg };
+    ElMessage.error(msg);
+  } finally {
+    configSaving.value = false;
+  }
+};
+
+const handleResetConfig = async (command) => {
+  try {
+    const keys = command === 'all' ? undefined : [command];
+    await ElMessageBox.confirm(
+      command === 'all' ? '确定重置全部运行配置为环境变量/默认值吗？' : `确定重置该配置为默认值吗？`,
+      '重置配置',
+      { type: 'warning' }
+    );
+    const res = await api.post('/runtime-config/reset', { keys });
+    ElMessage.success(res.message);
+    await loadRuntimeConfig();
+  } catch (e) {
+    if (e !== 'cancel' && e !== false) {
+      ElMessage.error(e?.response?.data?.error || '重置失败');
+    }
+  }
+};
+
 const importTargetName = ref('imported_data');
 const importingData = ref(false);
 const importResult = ref(null);
@@ -428,11 +654,28 @@ const logoUrl = (path) => {
   return path;
 };
 
-const loadData = async () => {
+const loadProfile = async () => {
   try {
     const data = await api.get('/settings/profile');
     Object.assign(profileForm, data);
   } catch (e) { console.error(e); }
+};
+
+// 加载角色下拉选项（失败时回退到内置项，不阻塞资料加载）
+const loadRoleOptions = async () => {
+  try {
+    const roles = await api.get('/permissions/roles');
+    if (roles && Object.keys(roles).length) {
+      const opts = {};
+      for (const [k, v] of Object.entries(roles)) opts[k] = v.name || k;
+      roleOptions.value = opts;
+    }
+  } catch { /* 使用默认选项 */ }
+};
+
+const loadData = async () => {
+  await loadProfile();
+  await loadRoleOptions();
   try {
     systemInfo.value = await api.get('/settings/system-info');
   } catch (e) { console.error(e); }
@@ -443,8 +686,9 @@ const loadData = async () => {
     systemForm.warnings_enabled = cfg.warnings_enabled !== false && cfg.warnings_enabled !== 'false';
   } catch (e) { console.error(e); }
   if (isAdmin.value) {
-    await Promise.all([loadDbInfo(), loadDbConfig()]);
+    await Promise.all([loadDbInfo(), loadDbConfig(), loadRuntimeConfig()]);
   }
+  loadPanelFields();
 };
 
 const loadDbInfo = async () => {
@@ -462,6 +706,7 @@ const loadDbConfig = async () => {
 
 const refreshAll = async () => {
   await Promise.all([loadDbInfo(), loadDbConfig(), loadSystemInfoOnly()]);
+  loadPanelFields();
   ElMessage.success('已刷新');
 };
 
@@ -595,18 +840,40 @@ const initDbSchema = async () => {
 };
 
 const saveProfile = async () => {
-  if (!isAdmin.value) {
-    ElMessage.warning('仅管理员可修改');
-    return;
-  }
   try {
     await profileFormRef.value.validate();
-    await api.put('/settings/profile', { real_name: profileForm.real_name });
+  } catch {
+    return;
+  }
+  savingProfile.value = true;
+  try {
+    if (isAdmin.value) {
+      // 管理员可编辑全部字段（含用户名/角色/创建时间）
+      const res = await api.put('/settings/profile/admin', {
+        id: profileForm.id,
+        username: profileForm.username,
+        real_name: profileForm.real_name,
+        role: profileForm.role,
+        created_at: profileForm.created_at
+      });
+      Object.assign(profileForm, res);
+      if (authStore.user) {
+        authStore.user.username = res.username;
+        authStore.user.real_name = res.real_name;
+        authStore.user.role = res.role;
+      }
+    } else {
+      // 普通用户仅可修改姓名（后端 PUT /profile 只接收该字段）
+      await api.put('/settings/profile', { real_name: profileForm.real_name });
+      if (authStore.user) authStore.user.real_name = profileForm.real_name;
+    }
     ElMessage.success('保存成功');
-    // 同步更新会话内的用户信息（不再写入 localStorage）
-    if (authStore.user) authStore.user.real_name = profileForm.real_name;
   } catch (e) {
-    if (e !== false) console.error(e);
+    const msg = e?.response?.data?.error;
+    if (msg) ElMessage.error(msg);
+    else if (e !== false) console.error(e);
+  } finally {
+    savingProfile.value = false;
   }
 };
 
@@ -661,7 +928,7 @@ const handleLogoUpload = async (options) => {
 
 const removeLogo = async () => {
   try {
-    await ElMessageBox.confirm('确定要移除 Logo 吗？', '提示', { type: 'warning' });
+    await ElMessageBox.confirm('确定要移除 Logo 吗？移除后将恢复默认图标。', '移除 Logo', { type: 'error', confirmButtonText: '移除', confirmButtonClass: 'el-button--danger' });
     systemForm.system_logo = '';
     ElMessage.success('已移除 Logo，请保存配置以生效');
   } catch {}
@@ -698,7 +965,7 @@ const closeAllWarnings = async () => {
     return;
   }
   try {
-    await ElMessageBox.confirm('确定要关闭所有用户当前的预警吗？', '提示', { type: 'warning' });
+    await ElMessageBox.confirm('确定要关闭所有用户当前的预警吗？关闭后需重新触发才会生成。', '关闭全部预警', { type: 'warning', confirmButtonText: '关闭' });
     closingWarnings.value = true;
     const res = await api.post('/warnings/close-all');
     ElMessage.success(`已关闭 ${res.closedCount || 0} 条预警`);
@@ -723,7 +990,7 @@ const resetPassword = async () => {
     return;
   }
   try {
-    await ElMessageBox.confirm(`确定要重置用户 ${adminForm.user_id} 的密码吗？`, '提示', { type: 'warning' });
+    await ElMessageBox.confirm(`确定要重置用户 ${adminForm.user_id} 的密码吗？原密码将立即失效。`, '重置密码', { type: 'warning', confirmButtonText: '重置' });
     await api.post('/settings/reset-password', {
       user_id: adminForm.user_id,
       new_password: adminForm.new_password
@@ -740,31 +1007,39 @@ const resetPassword = async () => {
 };
 
 onMounted(() => {
-  if (route.query.tab === 'password') {
-    activeTab.value = 'password';
+  const tab = route.query.tab as string;
+  if (tab && ['profile', 'password', 'system', 'warning', 'database', 'admin', 'runtime'].includes(tab)) {
+    activeTab.value = tab;
   }
   loadData();
 });
 </script>
 
 <style scoped>
+/* 左右两栏卡片等高，避免个人资料 Tab 内容少时底边参差 */
+.settings-layout-row {
+  align-items: stretch;
+}
+.settings-card {
+  height: 100%;
+}
 .section-title {
-  font-size: 14px;
+  font-size: var(--font-size-base);
   font-weight: 600;
-  color: #303133;
-  margin-bottom: 10px;
-  padding-left: 8px;
-  border-left: 3px solid #409EFF;
+  color: var(--text-primary);
+  margin-bottom:var(--spacing-1_25);
+  padding-left:var(--spacing-sm);
+  border-left: 3px solid var(--primary-color);
 }
 .logo-upload {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap:var(--spacing-1_25);
 }
 .logo-upload :deep(.el-upload) {
   width: 120px;
   height: 120px;
-  border: 1px dashed #d9d9d9;
+  border: 1px dashed var(--border-color-dashed);
   border-radius: 6px;
   cursor: pointer;
   position: relative;
@@ -775,11 +1050,11 @@ onMounted(() => {
   transition: border-color 0.3s;
 }
 .logo-upload :deep(.el-upload:hover) {
-  border-color: #409EFF;
+  border-color: var(--primary-color);
 }
 .logo-uploader-icon {
-  font-size: 28px;
-  color: #8c939d;
+  font-size: var(--font-size-4xl);
+  color: var(--icon-color-muted);
 }
 .logo-preview {
   width: 100%;
@@ -798,8 +1073,8 @@ onMounted(() => {
   position: absolute;
   inset: 0;
   background: rgba(0, 0, 0, 0.5);
-  color: #fff;
-  font-size: 12px;
+  color: var(--color-white);
+  font-size: var(--font-size-xs);
   display: none;
   align-items: center;
   justify-content: center;
@@ -808,43 +1083,128 @@ onMounted(() => {
   display: flex;
 }
 .logo-tips {
-  font-size: 12px;
-  color: #909399;
+  font-size: var(--font-size-xs);
+  color: var(--text-secondary);
 }
 .no-permission {
-  font-size: 12px;
-  color: #E6A23C;
-  margin-left: 10px;
+  font-size: var(--font-size-xs);
+  color: var(--warning-color);
+  margin-left:var(--spacing-1_25);
 }
 .mono {
   font-family: Consolas, Monaco, monospace;
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   word-break: break-all;
 }
 .table-list {
   max-width: 500px;
 }
 .test-result {
-  margin-top: 10px;
+  margin-top:var(--spacing-1_25);
   max-width: 600px;
 }
 .suffix {
-  color: #909399;
-  font-size: 14px;
+  color: var(--text-secondary);
+  font-size: var(--font-size-base);
 }
 .db-tips {
-  font-size: 12px;
-  color: #909399;
-  margin-top: 4px;
+  font-size: var(--font-size-xs);
+  color: var(--text-secondary);
+  margin-top:var(--spacing-1_25);
   line-height: 1.5;
 }
 .db-tips p {
-  margin: 2px 0;
+  margin:2px 0;
 }
 .import-detail {
   display: flex;
   align-items: center;
-  padding: 2px 0;
-  font-size: 13px;
+  padding:2px 0;
+  font-size: var(--font-size-sm);
+}
+.runtime-config {
+  max-width: 900px;
+  padding:2px 0 0;
+}
+.config-group {
+  margin-bottom:var(--spacing-1_25);
+}
+.config-item-col {
+  margin-bottom:var(--spacing-sm);
+}
+.config-item {
+  padding:var(--spacing-0_75) var(--spacing-xs);
+}
+.config-label {
+  display: flex;
+  align-items: center;
+  gap:var(--spacing-0_75);
+  font-size: var(--font-size-sm);
+  font-weight: 500;
+  color: var(--text-primary);
+  margin-bottom:var(--spacing-0_75);
+  flex-wrap: wrap;
+}
+.config-hint {
+  font-size: var(--font-size-xs);
+  color: var(--text-secondary);
+  margin-top:var(--spacing-lg);
+  line-height: 1.4;
+}
+.config-actions {
+  margin-top:var(--spacing-lg);
+  display: flex;
+  align-items: center;
+  gap:var(--spacing-1_25);
+}
+.section-header-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.section-header-row .section-title {
+  margin-bottom:var(--spacing-1_25);
+}
+.panel-form :deep(.el-form-item) {
+  margin-bottom:var(--spacing-sm);
+}
+.panel-actions {
+  margin-top: var(--spacing-lg);
+  padding-top: var(--spacing-md);
+  display: flex;
+  gap: var(--spacing-sm);
+  justify-content: flex-end;
+  border-top: 1px solid var(--border-color-lighter);
 }
 </style>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

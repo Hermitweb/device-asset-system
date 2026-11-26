@@ -8,11 +8,26 @@
       </div>
     </div>
 
+    <el-row v-if="!currentTask" :gutter="16" class="status-stats-row">
+      <el-col :xs="12" :sm="12">
+        <div class="card stat-card status-stat">
+          <div class="stat-value" style="color: var(--warning-color)">{{ activeTaskCount }}</div>
+          <div class="stat-label">进行中</div>
+        </div>
+      </el-col>
+      <el-col :xs="12" :sm="12">
+        <div class="card stat-card status-stat">
+          <div class="stat-value" style="color: var(--success-color)">{{ completedTaskCount }}</div>
+          <div class="stat-label">已完成</div>
+        </div>
+      </el-col>
+    </el-row>
+
     <div class="card" v-if="currentTask">
       <div class="page-header">
         <div>
           <span class="page-title">{{ currentTask.name }}</span>
-          <el-tag style="margin-left: 10px">{{ taskStatusText(currentTask.status) }}</el-tag>
+          <el-tag style="margin-left:var(--spacing-1_25)">{{ taskStatusText(currentTask.status) }}</el-tag>
         </div>
         <div>
           <el-button @click="currentTask = null">返回</el-button>
@@ -33,7 +48,7 @@
         </div>
       </div>
 
-      <el-descriptions :column="4" border style="margin-bottom: 15px" size="small">
+      <el-descriptions :column="4" border style="margin-bottom:15px" size="small">
         <el-descriptions-item label="资产总数">{{ taskItems.length }}</el-descriptions-item>
         <el-descriptions-item label="已盘点">{{ taskItems.filter(i => i.result !== 'pending').length }}</el-descriptions-item>
         <el-descriptions-item label="一致">{{ taskItems.filter(i => i.result === 'consistent').length }}</el-descriptions-item>
@@ -46,7 +61,7 @@
         </el-input>
         <el-button type="primary" @click="autoMatch">自动匹配</el-button>
         <el-button @click="openScanHistoryDialog">扫码历史</el-button>
-        <el-select v-model="resultFilter" placeholder="筛选结果" style="width: 140px; margin-left: auto" clearable>
+        <el-select v-model="resultFilter" placeholder="筛选结果" style="width: 140px; margin-left:auto" clearable>
           <el-option label="待盘点" value="pending" />
           <el-option label="一致" value="consistent" />
           <el-option label="差异" value="diff" />
@@ -66,7 +81,6 @@
               :min="0"
               size="small"
               controls-position="right"
-              :disabled="!hasPerm('inventory:execute')"
               @change="saveItem(row)"
             />
           </template>
@@ -98,13 +112,17 @@
         <el-table-column label="操作" width="180" fixed="right">
           <template #default="{ row }">
             <el-button size="small" type="primary" link @click="openTask(row)">查看</el-button>
-            <el-button size="small" type="warning" link @click="exportDiffReport(row)" :disabled="row.status !== 'completed'">导出报告</el-button>
-          </template>
+            <el-button size="small" type="warning" link @click="exportDiffReport(row)">导出报告</el-button>
+          
+            <el-button v-if="authStore.isAdmin" size="small" type="danger" link @click="handleDeleteDoc(row)">删除</el-button></template>
         </el-table-column>
+        <template #empty>
+          <EmptyState icon="box" title="暂无盘点任务" description="新建盘点任务后，可逐台扫码核对资产实存情况" actionText="新建盘点任务" @action="openCreateDialog" />
+        </template>
       </el-table>
     </div>
 
-    <el-dialog v-model="createDialog" title="新建盘点任务" width="500px">
+    <el-dialog v-model="createDialog" title="新建盘点任务" width="var(--dialog-w-md)">
       <el-form :model="taskForm" label-width="100px">
         <el-form-item label="任务名称">
           <el-input v-model="taskForm.name" />
@@ -124,8 +142,8 @@
       </template>
     </el-dialog>
 
-    <el-dialog v-model="batchScanDialog" title="批量扫码盘点" width="600px">
-      <div style="margin-bottom: 12px">
+    <el-dialog v-model="batchScanDialog" title="批量扫码盘点" width="var(--dialog-w-md)">
+      <div style="margin-bottom:15px">
         <el-alert type="info" :closable="false" show-icon>
           将多个资产编码粘贴到下方文本框（每行一个），系统将自动匹配并标记为"已盘点一致"。
         </el-alert>
@@ -136,7 +154,7 @@
         :rows="8"
         placeholder="每行输入一个资产编码，例如：&#10;ZC001&#10;ZC002&#10;ZC003"
       />
-      <div style="margin-top: 10px; display: flex; gap: 10px">
+      <div style="margin-top:var(--spacing-1_25); display: flex; gap:var(--spacing-1_25)">
         <el-upload
           :auto-upload="false"
           :show-file-list="false"
@@ -147,23 +165,23 @@
         </el-upload>
         <el-button @click="batchScanText = ''">清空</el-button>
       </div>
-      <div v-if="batchScanResult" style="margin-top: 12px">
+      <div v-if="batchScanResult" style="margin-top: var(--spacing-1_25)">
         <el-descriptions :column="3" border size="small">
           <el-descriptions-item label="总计">{{ batchScanResult.total }}</el-descriptions-item>
           <el-descriptions-item label="成功匹配" :span="1"><span style="color: #67c23a; font-weight: bold">{{ batchScanResult.success }}</span></el-descriptions-item>
           <el-descriptions-item label="未匹配" :span="1"><span style="color: #f56c6c; font-weight: bold">{{ batchScanResult.failed }}</span></el-descriptions-item>
         </el-descriptions>
-        <div v-if="batchScanResult.failedList.length" style="margin-top: 8px; color: #f56c6c; font-size: 12px">
+        <div v-if="batchScanResult.failedList.length" style="margin-top:var(--spacing-1_5); color: #f56c6c; font-size: var(--font-size-xs)">
           未匹配的编码：{{ batchScanResult.failedList.join('、') }}
         </div>
       </div>
       <template #footer>
         <el-button @click="batchScanDialog = false">取消</el-button>
-        <el-button type="primary" @click="executeBatchScan" :disabled="!batchScanText.trim()">执行扫码</el-button>
+        <el-button type="primary" @click="executeBatchScan">执行扫码</el-button>
       </template>
     </el-dialog>
 
-    <el-dialog v-model="scanHistoryDialog" title="扫码历史记录" width="500px">
+    <el-dialog v-model="scanHistoryDialog" title="扫码历史记录" width="var(--dialog-w-md)">
       <el-timeline v-if="scanHistory.length">
         <el-timeline-item
           v-for="(item, idx) in scanHistory"
@@ -173,14 +191,14 @@
         >
           <div>
             <strong>{{ item.code }}</strong>
-            <span style="margin-left: 8px" :style="{ color: item.success ? '#67c23a' : '#f56c6c' }">
+            <span style="margin-left:var(--spacing-1_25)" :style="{ color: item.success ? '#67c23a' : '#f56c6c' }">
               {{ item.success ? '盘点成功' : '未找到资产' }}
             </span>
           </div>
-          <div v-if="item.success && item.name" style="font-size: 12px; color: #909399">{{ item.name }}</div>
+          <div v-if="item.success && item.name" style="font-size: var(--font-size-xs); color: #909399">{{ item.name }}</div>
         </el-timeline-item>
       </el-timeline>
-      <el-empty v-else description="暂无扫码记录" />
+      <EmptyState v-else icon="box" title="暂无扫码记录" description="扫描资产条码后，记录会显示在这里" />
       <template #footer>
         <el-button @click="scanHistory = []; localStorage.removeItem('scanHistory')">清空历史</el-button>
         <el-button type="primary" @click="scanHistoryDialog = false">关闭</el-button>
@@ -189,17 +207,20 @@
   </div>
 </template>
 
-<script setup lang="ts"
+<script setup lang="ts">
 import { ref, reactive, computed, onMounted, watch } from 'vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { downloadRowsAsExcel } from '../utils/excel';
 import api from '../api';
+import EmptyState from '../components/EmptyState.vue';
 import { useAuthStore } from '../stores/auth';
 
 const authStore = useAuthStore();
 const hasPerm = (p) => authStore.hasPermission(p);
 
 const tasks = ref([]);
+const activeTaskCount = computed(() => tasks.value.filter(t => t.status !== 'completed').length);
+const completedTaskCount = computed(() => tasks.value.filter(t => t.status === 'completed').length);
 const loading = ref(false);
 const currentTask = ref(null);
 const taskItems = ref([]);
@@ -273,10 +294,17 @@ const createTask = async () => {
 };
 
 const saveItem = async (row) => {
+  if (!hasPerm('inventory:execute')) {
+    ElMessage.warning('当前角色没有"执行盘点"权限，无法保存盘点数量。可在权限管理页申请开启');
+    return;
+  }
   try {
     await api.put(`/business/inventory/items/${row.id}`, { actual_quantity: row.actual_quantity });
     row.result = row.actual_quantity === row.system_quantity ? 'consistent' : 'diff';
-  } catch {}
+  } catch (e) {
+    const msg = e?.response?.data?.message || e?.response?.data?.error || e?.message || '保存失败';
+    ElMessage.error(`保存盘点数据失败：${msg}`);
+  }
 };
 
 const autoMatch = async () => {
@@ -302,7 +330,7 @@ const openBatchScanDialog = () => {
   if (!currentTask.value) {
     const pendingTask = tasks.value.find(t => t.status === 'pending');
     if (pendingTask) {
-      ElMessageBox.confirm(`当前没有进行中的盘点任务，是否打开"${pendingTask.name}"？`, '提示')
+      ElMessageBox.confirm(`当前没有进行中的盘点任务，是否打开「${pendingTask.name}」？`, '打开历史任务', { type: 'info', confirmButtonText: '打开' })
         .then(() => openTask(pendingTask))
         .catch(() => {});
     } else {
@@ -326,7 +354,10 @@ const handleBatchFile = (file) => {
 
 const executeBatchScan = async () => {
   const codes = batchScanText.value.split(/[\r\n]+/).map(c => c.trim()).filter(Boolean);
-  if (!codes.length) return;
+  if (!codes.length) {
+    ElMessage.warning('请先输入要盘点的资产编码，或从文件导入');
+    return;
+  }
   let success = 0;
   const failedList = [];
   for (const code of codes) {
@@ -362,6 +393,10 @@ const onRowClick = (row) => {
 const exportDiffReport = async (task) => {
   const target = task || currentTask.value;
   if (!target) return;
+  if (target.status !== 'completed') {
+    ElMessage.warning(`任务"${target.name}"尚未完成（当前状态：${taskStatusText(target.status)}），完成盘点后即可导出报告`);
+    return;
+  }
   let items = taskItems.value;
   if (task) {
     items = await api.get(`/business/inventory/${task.id}/items`);
@@ -391,7 +426,7 @@ const exportDiffReport = async (task) => {
 
 const completeTask = async () => {
   try {
-    await ElMessageBox.confirm('确定完成盘点？完成后将锁定盘点数据。', '提示');
+    await ElMessageBox.confirm('确定完成盘点？完成后将锁定盘点数据，无法继续修改。', '完成盘点', { type: 'warning', confirmButtonText: '完成盘点' });
     await api.put(`/business/inventory/${currentTask.value.id}/complete`);
     ElMessage.success('盘点已完成');
     loadTasks();
@@ -402,4 +437,14 @@ const completeTask = async () => {
 const taskStatusText = (s) => s === 'completed' ? '已完成' : '进行中';
 
 onMounted(loadTasks);
+
+// ===== 单据删除入口：测试/误建单据可在图形界面直接清除 =====
+const handleDeleteDoc = async (row: any) => {
+  try {
+    await ElMessageBox.confirm('确定删除该记录？此操作不可恢复。', '删除记录', { type: 'error', confirmButtonText: '删除', confirmButtonClass: 'el-button--danger' });
+    await api.delete(`/business/inventory/${row.id}`);
+    ElMessage.success('删除成功');
+    loadTasks();
+  } catch {}
+};
 </script>

@@ -1,6 +1,8 @@
 import { Router } from 'express';
 import { auth } from './auth.js';
-import { getCurrentDb, getConfig } from '../dbManager.js';
+import { getCurrentDb, getConfig as getDbConfig } from '../dbManager.js';
+import { getConfig } from '../configCenter.js';
+import { applyDisplayOverrides } from '../displayOverride.js';
 import os from 'os';
 import path from 'path';
 import fs from 'fs';
@@ -44,12 +46,24 @@ router.get('/system', auth, (req, res) => {
       }
     } catch {}
     
-    res.json({
+    // Windows 下 os.loadavg() 恒为 0，会让监控面板长期显示死数据 0.00%。
+    // 改用 CPU 时间片累计占比，保证任何平台都返回真实数值。
+    const cpuSnapshot = os.cpus();
+    let cpuIdle = 0, cpuTotal = 0;
+    for (const c of cpuSnapshot) {
+      cpuIdle += c.times.idle;
+      cpuTotal += c.times.user + c.times.nice + c.times.sys + c.times.irq + c.times.idle;
+    }
+    const cpuPercent = cpuTotal > 0 ? ((1 - cpuIdle / cpuTotal) * 100).toFixed(2) : '0.00';
+    const isWindows = process.platform === 'win32';
+
+    const payload = {
       cpu: {
-        load_1min: cpuUsage[0].toFixed(2),
-        load_5min: cpuUsage[1].toFixed(2),
-        load_15min: cpuUsage[2].toFixed(2),
-        cores: os.cpus().length
+        load_1min: isWindows ? cpuPercent : cpuUsage[0].toFixed(2),
+        load_5min: isWindows ? cpuPercent : cpuUsage[1].toFixed(2),
+        load_15min: isWindows ? cpuPercent : cpuUsage[2].toFixed(2),
+        usage_percent: cpuPercent,
+        cores: cpuSnapshot.length
       },
       memory: {
         total: Math.round(totalMemory / 1024 / 1024 / 1024) + 'GB',
@@ -59,7 +73,7 @@ router.get('/system', auth, (req, res) => {
       database: {
         path: dbPath,
         size: (dbSize / 1024 / 1024).toFixed(2) + 'MB',
-        type: getConfig().type
+        type: getDbConfig().type
       },
       uptime: {
         system: Math.round(os.uptime() / 3600) + '小时',
@@ -67,7 +81,9 @@ router.get('/system', auth, (req, res) => {
       },
       hostname: os.hostname(),
       platform: `${os.platform()} ${os.arch()}`
-    });
+    };
+    applyDisplayOverrides(payload, 'monitoring');
+    res.json(payload);
   } catch (e) {
     res.status(500).json({ error: e.message });
   }
@@ -83,7 +99,9 @@ router.get('/database-stats', auth, (req, res) => {
     
     for (const table of tables) {
       try {
-        const count = d.prepare(`SELECT COUNT(*) as c FROM ${table}`).get()?.c || 0;
+        // 与仪表盘/系统设置统一口径，软删除记录不计入表统计
+        const where = (table === 'assets' || table === 'users') ? ' WHERE deleted_at IS NULL' : '';
+        const count = d.prepare(`SELECT COUNT(*) as c FROM ${table}${where}`).get()?.c || 0;
         stats.push({ table, count });
       } catch {
         stats.push({ table, count: 0 });
@@ -153,17 +171,24 @@ router.get('/config', auth, (req, res) => {
   }
   
   try {
-    const config = getConfig();
+    const dbConfig = getDbConfig();
     const envInfo = {
       node_version: process.version,
       environment: process.env.NODE_ENV || 'development',
-      port: process.env.PORT || 3000,
-      database_type: config.type,
-      cors_origins: process.env.CORS_ORIGINS || '*',
-      api_rate_limit: process.env.API_RATE_LIMIT || '300',
-      bcrypt_rounds: process.env.BCRYPT_ROUNDS || '12'
+      port: getConfig('server.port'),
+      database_type: dbConfig.type,
+      cors_origins: getConfig('cors.origins') || '*',
+      api_rate_limit: getConfig('api.rateLimit'),
+      bcrypt_rounds: getConfig('security.bcryptRounds'),
+      // 显示覆盖值由管理员在「运行配置」中设置，监控页仅展示，不改动真实采集值
+      display_overrides: {
+        version: getConfig('display.version'),
+        serverTimeFormat: getConfig('display.serverTimeFormat'),
+        dbTypeLabel: getConfig('display.dbTypeLabel')
+      }
     };
-    
+
+    applyDisplayOverrides(envInfo, 'monitoringConfig');
     res.json(envInfo);
   } catch (e) {
     res.status(500).json({ error: e.message });

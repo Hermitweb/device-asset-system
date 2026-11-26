@@ -9,6 +9,7 @@ import { randomBytes } from 'crypto';
 import { getCurrentDb } from '../dbManager.js';
 import { resolvePermissions } from '../rbac.js';
 import { generateSecret, validateSecret } from '../utils/jwtSecret.js';
+import { getConfig } from '../configCenter.js';
 import { User, UserRole } from '../shared/types/index.js';
 
 const NODE_ENV = process.env.NODE_ENV || 'development';
@@ -214,18 +215,21 @@ export function auth(req: Request, res: Response, next: NextFunction) {
 }
 
 // ========== 角色权限检查中间件 ==========
+// 超级角色键来自运行配置 security.superRole（默认 admin），requireRole 始终放行超级角色
+const superRole = (): string => getConfig('security.superRole') || 'admin';
+
 export function requireRole(...roles: string[]) {
   return (req: Request, res: Response, next: NextFunction) => {
     if (!req.user) {
       return res.status(401).json({ error: '未授权' });
     }
-    
-    if (!roles.includes(req.user.role)) {
-      logSecurity(SEC_EVENTS.FORBIDDEN, req, '角色不足：' + JSON.stringify(roles), req.user.id, req.user.username);
-      return res.status(403).json({ error: '权限不足' });
+
+    if (roles.includes(req.user.role) || req.user.role === superRole()) {
+      return next();
     }
-    
-    next();
+
+    logSecurity(SEC_EVENTS.FORBIDDEN, req, '角色不足：' + JSON.stringify(roles), req.user.id, req.user.username);
+    return res.status(403).json({ error: '权限不足' });
   };
 }
 
@@ -235,8 +239,8 @@ export function requirePermission(permission: string) {
     if (!req.user) {
       return res.status(401).json({ error: '未授权' });
     }
-    
-    if (req.user.role === 'admin') return next();
+
+    if (req.user.role === superRole()) return next();
     
     const perms = resolvePermissions(req.user.role);
     if (perms.includes('*') || perms.includes(permission)) return next();
@@ -323,6 +327,7 @@ router.post('/login', loginLimiter, ah(async (req: Request, res: Response) => {
         username: user.username,
         real_name: user.real_name,
         role: user.role,
+        isSuper: user.role === superRole(),
         force_pwd_change: !!user.force_pwd_change,
         permissions: perms
       }
@@ -373,6 +378,7 @@ router.post('/refresh', (req: Request, res: Response) => {
       id: user.id,
       username: user.username,
       role: user.role,
+      isSuper: user.role === superRole(),
       force_pwd_change: !!user.force_pwd_change
     }
   });
@@ -412,6 +418,7 @@ router.get('/me', auth, (req: Request, res: Response) => {
       id: user.id,
       username: user.username,
       role: user.role,
+      isSuper: user.role === superRole(),
       department_id: user.department_id,
       force_pwd_change: !!user.force_pwd_change,
       status: 'active',

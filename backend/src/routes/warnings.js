@@ -38,7 +38,7 @@ router.get('/warnings', auth, (req, res) => {
       SELECT a.*, c.name as category_name, c.useful_life
       FROM assets a
       LEFT JOIN categories c ON a.category_id = c.id
-      WHERE a.status = 'in_use'
+      WHERE a.status = 'in_use' AND a.deleted_at IS NULL
     `).all();
     
     for (const asset of assets) {
@@ -154,7 +154,7 @@ router.get('/warnings', auth, (req, res) => {
       SELECT a.*, c.name as category_name
       FROM assets a
       LEFT JOIN categories c ON a.category_id = c.id
-      WHERE a.status = 'idle' AND a.updated_at <= datetime('now', '-30 days')
+      WHERE a.status = 'idle' AND a.deleted_at IS NULL AND a.updated_at <= datetime('now', '-30 days')
     `).all();
     
     for (const asset of idleAssets) {
@@ -231,7 +231,7 @@ router.post('/close-all', auth, (req, res) => {
   const thirtyDaysLater = new Date(today.getTime() + 30 * 24 * 60 * 60 * 1000);
 
   try {
-    const assets = d.prepare("SELECT a.*, c.name as category_name, c.useful_life FROM assets a LEFT JOIN categories c ON a.category_id = c.id WHERE a.status = 'in_use'").all();
+    const assets = d.prepare("SELECT a.*, c.name as category_name, c.useful_life FROM assets a LEFT JOIN categories c ON a.category_id = c.id WHERE a.status = 'in_use' AND a.deleted_at IS NULL").all();
     for (const asset of assets) {
       if (asset.purchase_date) {
         const pd = new Date(asset.purchase_date);
@@ -253,7 +253,7 @@ router.post('/close-all', auth, (req, res) => {
     transfers.forEach(t => { if (t.asset_id) current.push(`transfer_${t.asset_id}`); });
   } catch {}
   try {
-    const idle = d.prepare("SELECT a.* FROM assets a WHERE a.status = 'idle' AND a.updated_at <= datetime('now', '-30 days')").all();
+    const idle = d.prepare("SELECT a.* FROM assets a WHERE a.status = 'idle' AND a.deleted_at IS NULL AND a.updated_at <= datetime('now', '-30 days')").all();
     idle.forEach(a => { current.push(`idle_${a.id}`); });
   } catch {}
 
@@ -303,11 +303,12 @@ router.get('/summary', auth, (req, res) => {
   };
   
   try {
-    summary.total_assets = d.prepare('SELECT COUNT(*) as c FROM assets').get()?.c || 0;
-    summary.in_use = d.prepare("SELECT COUNT(*) as c FROM assets WHERE status='in_use'").get()?.c || 0;
-    summary.idle = d.prepare("SELECT COUNT(*) as c FROM assets WHERE status='idle'").get()?.c || 0;
-    summary.repair = d.prepare("SELECT COUNT(*) as c FROM assets WHERE status='repair'").get()?.c || 0;
-    summary.scrapped = d.prepare("SELECT COUNT(*) as c FROM assets WHERE status='scrapped'").get()?.c || 0;
+    // 与仪表盘/报表/系统设置保持一致：软删除资产不计入预警汇总
+    summary.total_assets = d.prepare('SELECT COUNT(*) as c FROM assets WHERE deleted_at IS NULL').get()?.c || 0;
+    summary.in_use = d.prepare("SELECT COUNT(*) as c FROM assets WHERE status='in_use' AND deleted_at IS NULL").get()?.c || 0;
+    summary.idle = d.prepare("SELECT COUNT(*) as c FROM assets WHERE status='idle' AND deleted_at IS NULL").get()?.c || 0;
+    summary.repair = d.prepare("SELECT COUNT(*) as c FROM assets WHERE status='repair' AND deleted_at IS NULL").get()?.c || 0;
+    summary.scrapped = d.prepare("SELECT COUNT(*) as c FROM assets WHERE status='scrapped' AND deleted_at IS NULL").get()?.c || 0;
     
     summary.pending_repairs = d.prepare("SELECT COUNT(*) as c FROM asset_repairs WHERE status='pending'").get()?.c || 0;
     summary.pending_scraps = d.prepare("SELECT COUNT(*) as c FROM asset_scraps WHERE status='pending'").get()?.c || 0;
